@@ -1,5 +1,7 @@
 // Display helpers: timestamps, Rich Object Strings, avatar initials.
 
+import { renderText } from './emoji'
+
 const WEEKDAY_KEYS = ['common.weekdaySun', 'common.weekdayMon', 'common.weekdayTue', 'common.weekdayWed', 'common.weekdayThu', 'common.weekdayFri', 'common.weekdaySat']
 
 let translate = (key) => key
@@ -72,6 +74,11 @@ function weekday(seconds) {
  * Nextcloud Talk messages are Rich Object Strings: the text contains
  * {placeholder} tokens that must be substituted from messageParameters.
  * Unknown placeholders are left untouched so nothing is silently lost.
+ *
+ * The watch's font has no emoji glyphs, so every pictograph is then replaced by
+ * its name in brackets (see common/scripts/emoji.js). Doing it here means the
+ * conversation list preview, the bubble, the quote and the full-message page all
+ * agree instead of each one drawing an empty box.
  */
 function renderMessage(message) {
   if (!message) return ''
@@ -80,13 +87,14 @@ function renderMessage(message) {
   const params = message.messageParameters || {}
   const text = String(message.message == null ? '' : message.message)
 
-  return text.replace(/\{([A-Za-z0-9_-]+)\}/g, (match, key) => {
+  const expanded = text.replace(/\{([A-Za-z0-9_-]+)\}/g, (match, key) => {
     const param = params[key]
     if (!param) return match
     if (param.name) return param.name
     if (param.id) return param.id
     return match
   })
+  return renderText(expanded, (key) => translate(key))
 }
 
 /** Single-line preview for the conversation list. */

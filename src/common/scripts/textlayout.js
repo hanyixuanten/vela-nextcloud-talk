@@ -151,7 +151,11 @@ export function clipDisplay(value, limit) {
   const source = String(value == null ? '' : value)
   if (source.length <= limit) return source
   const last = source.charCodeAt(limit - 1)
-  return source.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit) + '…'
+  const cut = source.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit)
+  // An emoji is drawn as 「[name]」 here (see common/scripts/emoji.js), and a cut
+  // in the middle of one leaves a lone 「[」. Dropping it reads better than a
+  // bracket that opens nothing.
+  return (cut.slice(-1) === '[' ? cut.slice(0, -1) : cut) + '…'
 }
 
 /** Removes one trailing character, surrogate pairs intact (backspace). */

@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { setImmediate } from 'node:timers/promises'
 import fmt from './.build/format.mjs'
+import { labelKeyOf, renderText } from './.build/emoji.mjs'
 import {
   splitRows, countRows, clipDisplay, trimLastChar, scaleName, FONT_METRICS, FONT_SCALES
 } from './.build/textlayout.mjs'
@@ -40,6 +41,9 @@ const ids = (high, low) => Array.from({ length: high - low + 1 }, (_, i) => high
 const ascending = (high, low) => ids(high, low).reverse()
 const ctx = {
   fmt,
+  // the page's emoji import is stripped with the other import lines
+  labelKeyOf,
+  renderText,
   splitRows,
   countRows,
   clipDisplay,
@@ -84,9 +88,17 @@ let scrollNodePresent = true
 // The page declares its state under `private`, not `data`: a page VM may not
 // carry `data` and `protected` at the same time (see chat.ux), and `protected`
 // is how the room arrives.
+// Just enough i18n to keep the assertions readable: emoji render as names
+// (the watch font has no pictographs) and the quote prefix interpolates.
+const STRINGS = {
+  'emoji.grin': '微笑', 'emoji.joy': '笑哭', 'emoji.like': '赞', 'emoji.heart': '心',
+  'emoji.zzz': '睡', 'emoji.other': '表情',
+  'chat.quoting': '回复 {name}', 'chat.quotingDeleted': '回复已删除的消息', 'chat.reply': '回复'
+}
+fmt.setTranslator((key) => STRINGS[key] || key)
 const page = Object.assign(ctx.page, ctx.page.private, {
   token: 'tokA',
-  $t: (key) => key,
+  $t: (key) => STRINGS[key] || key,
   // The page only ever reaches for the scroll container (scrollTo when it jumps
   // to the newest message or back to the top of history). Anything else is a bug
   // in the page, not a stub to fill in, so it stays undefined.
@@ -177,6 +189,8 @@ respond(ids(112, 101), 112)
 await setImmediate()
 assert.equal(current().length, 16)
 assert.equal(page.olderCursor, current()[0], 'recompute the history cursor after evicting old rows')
+// The 2000-character limit applies to what is *drawn* now: the emoji became
+// 「[表情]」 first, and a clip inside a label drops the orphaned 「[」.
 assert.equal(page.toView({ ...message(113), message: 'a'.repeat(1999) + '🙂' }).text, 'a'.repeat(1999) + '…')
 
 tick()
@@ -241,7 +255,7 @@ page.selectMessage(114)
 assert.equal(page.actionId, 114)
 assert.equal(page.replyId, 0, 'long press opens actions but does not select a reply')
 page.openPicker()
-assert.deepEqual(Array.from(page.pickerChoices, (item) => item.label), ['👍', '❤️', '😂'])
+assert.deepEqual(Array.from(page.pickerChoices, (item) => item.label), ['赞', '心', '笑哭'])
 assert.equal(page.toggleReaction('💤'), undefined)
 const add = page.toggleReaction('👍')
 assert.deepEqual(mutations.at(-1).args, ['tokA', 114, '👍', true])
@@ -251,17 +265,17 @@ mutate({ '👍': 100, '💤': 400 })
 await add
 // Every emoji the server reports is displayed, not just the three this watch
 // can send, sorted by count — 💤 came from another client and used to vanish.
-assert.equal(visibleRow().reactionSummary, '💤99+  👍•99+')
+assert.equal(visibleRow().reactionSummary, '睡99+  赞•99+')
 assert.deepEqual(Array.from(visibleRow().reactionSelf), ['👍'])
 assert.equal(pollTimers().length, 1)
 page.selectMessage(114)
 page.openPicker()
-assert.equal(page.pickerChoices[0].label, '👍−')
+assert.equal(page.pickerChoices[0].label, '赞 -')
 const remove = page.toggleReaction('👍')
 assert.deepEqual(mutations.at(-1).args, ['tokA', 114, '👍', false])
 mutations.at(-1).reject(new Error('read only'))
 await remove
-assert.equal(visibleRow().reactionSummary, '💤99+  👍•99+')
+assert.equal(visibleRow().reactionSummary, '睡99+  赞•99+')
 assert.equal(toasts.at(-1), 'read only')
 page.selectMessage(114)
 page.openPicker()
@@ -282,7 +296,7 @@ requests.at(-1).resolve({ messages: [
 await pollReactions
 assert.deepEqual(current(), before, 'reaction events do not occupy message slots')
 assert.equal(read.length, readsBefore)
-assert.equal(visibleRow().reactionSummary, '❤️2')
+assert.equal(visibleRow().reactionSummary, '心2')
 assert.equal(visibleRow().text, '文字')
 tick()
 assert.equal(requests.at(-1).query.lastKnownMessageId, 117)
@@ -352,11 +366,11 @@ assert.deepEqual(
     timestamp: 5,
     parent: { id: 114, message: '原文', actorDisplayName: 'Bob', timestamp: 1 }
   })),
-  { quoted: true, meta: 'Bob', text: '原文' }
+  { quoted: true, meta: '回复 Bob', text: '原文' }
 )
 assert.deepEqual(
   quoteOf(page.toView({ id: 301, message: '收到', timestamp: 5, parent: { id: 114, deleted: true } })),
-  { quoted: true, meta: 'chat.deleted', text: '' },
+  { quoted: true, meta: '回复已删除的消息', text: '' },
   'a deleted original still marks the bubble as a reply'
 )
 assert.equal(page.toView({ id: 302, message: 'hi', timestamp: 5 }).quoted, false, 'a plain message has no quote box')
@@ -399,6 +413,9 @@ assert.equal(page.emojiOpen, true)
 page.insertEmoji('👍')
 page.insertEmoji('❤️')
 assert.equal(page.draft, '👍❤️')
+// The codepoints stay in the draft (they are what the server stores); only the
+// preview is spelled out, because the watch font draws a box for both.
+assert.equal(page.draftView, '[赞][心]')
 page.toggleEmoji()
 assert.equal(page.emojiOpen, false, 'the same button brings the keyboard back')
 page.stopEdit()
@@ -406,6 +423,14 @@ assert.equal(page.emojiOpen, false, 'closing the editor closes the sheet')
 assert.equal(page.draft, '👍❤️', 'the draft survives closing the editor')
 // Emoji are two units wide, like a CJK glyph: a row of them must wrap, not
 // overflow the 362px text box (this is what glyphCost() is for).
+// A pictograph in a message is drawn as its name, so a phone's 😀 is not an
+// empty box on the watch — in the bubble, the quote and the list preview alike.
+assert.equal(page.toView({ id: 910, message: '好的👍', timestamp: 5 }).text, '好的[赞]')
+assert.equal(
+  page.toView({ id: 911, message: '收到', timestamp: 5, parent: { id: 114, message: '好😀', actorDisplayName: 'Bob' } }).quoteText,
+  '好[微笑]',
+  'the quoted original is spelled out too'
+)
 const emojiRows = splitRows('🙂'.repeat(40), 23)
 assert.ok(emojiRows.length > 1, 'a run of emoji wraps')
 for (const row of emojiRows) assert.ok(Array.from(row).length <= 16, `row too wide: ${row}`)

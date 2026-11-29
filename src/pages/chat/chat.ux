@@ -46,13 +46,15 @@
             <!-- The quoted original, for a message sent as a reply. Talk hands
                  the parent over with every reply (and with every forward poll
                  that returns one), so this needs no extra request; a deleted
-                 parent arrives as `{id, deleted:true}` and says so. Same shape
-                 as the rest of the bubble: a definite pixel width and `lines:1`
-                 per text, inside a box that is narrower than the bubble. -->
-            <div class="quote {{ $item.mine ? 'quote-mine' : '' }}" if="{{ $item.quoted }}">
-              <text class="quote-meta {{ $item.mine ? 'quote-meta-mine' : '' }}">{{ $item.quoteMeta }}</text>
-              <text class="quote-text {{ $item.mine ? 'quote-text-mine' : '' }}" if="{{ $item.quoteText }}">{{ $item.quoteText }}</text>
-            </div>
+                 parent arrives as `{id, deleted:true}` and says so.
+                 Two *direct* children of the bubble, not a nested box: 1.3.0
+                 wrapped them in an auto-height `flex-direction: column` div and
+                 the container laid out to nothing on this firmware, so a reply
+                 showed no quote at all. These are the `.msg-meta` shape — a
+                 definite pixel width, side margins, `font-size` and `lines: 1`
+                 in one class — which is the only shape proved to render here. -->
+            <text class="quote-meta {{ $item.mine ? 'quote-meta-mine' : '' }}" if="{{ $item.quoted }}">{{ $item.quoteMeta }}</text>
+            <text class="quote-text {{ $item.mine ? 'quote-text-mine' : '' }}" if="{{ $item.quoted && $item.quoteText }}">{{ $item.quoteText }}</text>
             <!-- One text per visual line, four hand-indexed slots, each a direct
                  child of the bubble with the same shape as the meta line above:
                  a definite width plus `lines: 1` (see .msg-row-normal). Rows are
@@ -144,28 +146,28 @@
          nested loop is the one thing that must not be used here. -->
     <div class="emoji-panel" if="{{editing && emojiOpen}}">
       <div class="emoji-row">
-        <div class="emoji-key" @click="insertEmoji('😀')"><text class="emoji-glyph">😀</text></div>
-        <div class="emoji-key" @click="insertEmoji('😂')"><text class="emoji-glyph">😂</text></div>
-        <div class="emoji-key" @click="insertEmoji('😅')"><text class="emoji-glyph">😅</text></div>
-        <div class="emoji-key" @click="insertEmoji('😍')"><text class="emoji-glyph">😍</text></div>
+        <div class="emoji-key" @click="insertEmoji('😀')"><text class="emoji-glyph">{{ emojiLabel('😀') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😂')"><text class="emoji-glyph">{{ emojiLabel('😂') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😅')"><text class="emoji-glyph">{{ emojiLabel('😅') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😍')"><text class="emoji-glyph">{{ emojiLabel('😍') }}</text></div>
       </div>
       <div class="emoji-row">
-        <div class="emoji-key" @click="insertEmoji('😭')"><text class="emoji-glyph">😭</text></div>
-        <div class="emoji-key" @click="insertEmoji('😮')"><text class="emoji-glyph">😮</text></div>
-        <div class="emoji-key" @click="insertEmoji('😡')"><text class="emoji-glyph">😡</text></div>
-        <div class="emoji-key" @click="insertEmoji('😴')"><text class="emoji-glyph">😴</text></div>
+        <div class="emoji-key" @click="insertEmoji('😭')"><text class="emoji-glyph">{{ emojiLabel('😭') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😮')"><text class="emoji-glyph">{{ emojiLabel('😮') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😡')"><text class="emoji-glyph">{{ emojiLabel('😡') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😴')"><text class="emoji-glyph">{{ emojiLabel('😴') }}</text></div>
       </div>
       <div class="emoji-row">
-        <div class="emoji-key" @click="insertEmoji('👍')"><text class="emoji-glyph">👍</text></div>
-        <div class="emoji-key" @click="insertEmoji('👎')"><text class="emoji-glyph">👎</text></div>
-        <div class="emoji-key" @click="insertEmoji('👏')"><text class="emoji-glyph">👏</text></div>
-        <div class="emoji-key" @click="insertEmoji('🙏')"><text class="emoji-glyph">🙏</text></div>
+        <div class="emoji-key" @click="insertEmoji('👍')"><text class="emoji-glyph">{{ emojiLabel('👍') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('👎')"><text class="emoji-glyph">{{ emojiLabel('👎') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('👏')"><text class="emoji-glyph">{{ emojiLabel('👏') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🙏')"><text class="emoji-glyph">{{ emojiLabel('🙏') }}</text></div>
       </div>
       <div class="emoji-row">
-        <div class="emoji-key" @click="insertEmoji('❤️')"><text class="emoji-glyph">❤️</text></div>
-        <div class="emoji-key" @click="insertEmoji('🎉')"><text class="emoji-glyph">🎉</text></div>
-        <div class="emoji-key" @click="insertEmoji('🔥')"><text class="emoji-glyph">🔥</text></div>
-        <div class="emoji-key" @click="insertEmoji('🤔')"><text class="emoji-glyph">🤔</text></div>
+        <div class="emoji-key" @click="insertEmoji('❤️')"><text class="emoji-glyph">{{ emojiLabel('❤️') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🎉')"><text class="emoji-glyph">{{ emojiLabel('🎉') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🔥')"><text class="emoji-glyph">{{ emojiLabel('🔥') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🤔')"><text class="emoji-glyph">{{ emojiLabel('🤔') }}</text></div>
       </div>
     </div>
 
@@ -202,6 +204,7 @@ import {
   clipDisplay,
   trimLastChar
 } from '../../common/scripts/textlayout'
+import { labelKeyOf, renderText } from '../../common/scripts/emoji'
 
 // Rows shown in a bubble before 「展开全文」 takes over. Four rows is about two
 // thirds of the 226px list on the round screen, so a long message still reads as
@@ -258,18 +261,22 @@ function reactionMask(message) {
  * had happened. Sorted by count so the dominant reaction reads first, capped at
  * three because `.reaction-summary` is one line. `•` marks the ones this watch
  * has reacted with (from `reactionsSelf`).
+ *
+ * The name, not the glyph: the watch font draws an empty box for every emoji
+ * (see common/scripts/emoji.js).
  */
-function describeReactions(counts, selfList) {
+function describeReactions(counts, selfList, labelOf) {
   const self = Array.isArray(selfList) ? selfList : []
+  const name = typeof labelOf === 'function' ? labelOf : (emoji) => emoji
   const entries = []
   Object.keys(counts || {}).forEach((emoji) => {
     const count = counts[emoji]
     if (!Number.isInteger(count) || count <= 0) return
-    entries.push({ emoji: emoji, count: count, mine: self.indexOf(emoji) >= 0 })
+    entries.push({ label: name(emoji), count: count, mine: self.indexOf(emoji) >= 0 })
   })
   entries.sort((a, b) => b.count - a.count)
   return entries.slice(0, 3).map((entry) =>
-    entry.emoji + (entry.mine ? '•' : '') + (entry.count > 99 ? '99+' : entry.count)
+    entry.label + (entry.mine ? '•' : '') + (entry.count > 99 ? '99+' : entry.count)
   ).join('  ')
 }
 
@@ -655,7 +662,7 @@ export default {
           return Object.assign({}, row, {
             reactionSelf: self,
             reactionMask: reactionMask(event.parent),
-            reactionSummary: describeReactions(event.parent.reactions, self)
+            reactionSummary: this.reactionLine(event.parent.reactions, self)
           })
         })
         if (this.pickerOpen) this.openPicker()
@@ -766,6 +773,23 @@ export default {
     }
   },
 
+  /**
+   * What the watch can draw instead of an emoji.
+   *
+   * The font has no pictographs — every emoji came out as an empty box — so a
+   * reaction, a picker key and a sheet key all read their name from i18n
+   * (`emoji.*`). The codepoint itself is still what gets sent to the server.
+   */
+  emojiLabel(emoji) {
+    const key = labelKeyOf(emoji)
+    return this.$t(key || 'emoji.other')
+  },
+
+  /** The one-line reaction summary of a message, with names instead of glyphs. */
+  reactionLine(counts, self) {
+    return describeReactions(counts, self, (emoji) => this.emojiLabel(emoji))
+  },
+
   toView(message) {
     const actorId = String(message.actorId || '').toLowerCase()
     const isSystem = Boolean(message.systemMessage)
@@ -789,6 +813,9 @@ export default {
       // eats the second half of a message.
       more: countRows(text, this.fontSize) > PREVIEW_ROWS,
       meta: mine ? fmt.formatClock(message.timestamp) : author + ' · ' + fmt.formatClock(message.timestamp),
+      // Kept verbatim: a quote built from this row (a send response without a
+      // `parent`) needs the author, and `meta` also carries a clock.
+      author: author,
       mine: mine,
       replyable: !isSystem && message.isReplyable === true,
       // The quoted original, shown above the body (see the template).
@@ -798,31 +825,41 @@ export default {
       reactable,
       reactionSelf: self,
       reactionMask: reactable ? reactionMask(message) : 0,
-      reactionSummary: reactable ? describeReactions(message.reactions, self) : ''
+      reactionSummary: reactable ? this.reactionLine(message.reactions, self) : ''
     }
   },
 
   /**
-   * The parent of a reply, reduced to two one-line strings.
+   * The parent of a reply, reduced to two lines of the bubble.
    *
    * Talk sends the full parent object with a reply, and a `{id, deleted:true}`
-   * stub when the original has since been deleted — both have to be readable in
-   * a box that is one author line and one body line tall.
+   * stub when the original has since been deleted. Both are drawn as two of the
+   * bubble's *own* text children — the same self-contained shape as `.msg-meta`
+   * — and not as a box inside the bubble: 1.3.0 nested them in a
+   * `flex-direction: column` div with no pixel height, and on this firmware that
+   * container laid out to nothing, so a reply arrived with no quote at all.
    */
   quoteOf(parent) {
     if (!parent || !Number(parent.id)) return null
-    if (parent.deleted) return { meta: this.$t('chat.deleted'), text: '' }
+    if (parent.deleted) return { meta: this.$t('chat.quotingDeleted'), text: '' }
     const author = clipDisplay(String(parent.actorDisplayName || ''), QUOTE_AUTHOR_LIMIT)
     const text = clipDisplay(fmt.renderMessage(parent).replace(/\s+/g, ' ').trim(), QUOTE_TEXT_LIMIT)
     if (!author && !text) return null
-    return { meta: author, text: text }
+    return { meta: this.quoting(author), text: text }
+  },
+
+  /** 「回复 张三」, or just 「回复」 when the original has no readable author. */
+  quoting(author) {
+    const name = clipDisplay(String(author || ''), QUOTE_AUTHOR_LIMIT)
+    const label = this.$t('chat.quoting')
+    return name ? label.replace('{name}', name) : this.$t('chat.reply')
   },
 
   /** Quote data built from a row already on screen (send response without `parent`). */
   quoteOfRow(row) {
     if (!row) return null
     return {
-      meta: clipDisplay(String(row.meta || ''), QUOTE_AUTHOR_LIMIT),
+      meta: this.quoting(row.author || ''),
       text: clipDisplay(String(row.text || '').replace(/\s+/g, ' ').trim(), QUOTE_TEXT_LIMIT)
     }
   },
@@ -891,7 +928,8 @@ export default {
     if (!row || !row.reactable || this.reacting) return
     this.pickerChoices = REACTIONS.map((emoji, i) => ({
       emoji,
-      label: emoji + (row.reactionMask & (1 << i) ? '−' : '')
+      // A name, not the glyph: `emoji + '−'` was a box with a minus next to it.
+      label: this.emojiLabel(emoji) + (row.reactionMask & (1 << i) ? ' -' : '')
     }))
     this.pickerOpen = true
   },
@@ -923,7 +961,7 @@ export default {
         return Object.assign({}, message, {
           reactionSelf: self,
           reactionMask: mask,
-          reactionSummary: counts ? describeReactions(counts, self) : message.reactionSummary
+          reactionSummary: counts ? this.reactionLine(counts, self) : message.reactionSummary
         })
       })
     }).catch((err) => {
@@ -992,8 +1030,10 @@ export default {
 
   setDraft(value) {
     this.draft = value
-    this.draftView =
-      value.length > DRAFT_VIEW_LIMIT ? '…' + value.slice(value.length - DRAFT_VIEW_LIMIT) : value
+    const tail = value.length > DRAFT_VIEW_LIMIT ? '…' + value.slice(value.length - DRAFT_VIEW_LIMIT) : value
+    // The draft itself keeps the codepoints (that is what gets sent); only the
+    // preview needs names, because the watch font would draw boxes there too.
+    this.draftView = renderText(tail, (key) => this.$t(key))
   },
 
   onKeyComplete(evt) {
@@ -1160,32 +1200,18 @@ export default {
   background-color: #3b3b3b;
 }
 
-/* The quoted original of a reply: a box narrower than the bubble, one author
- * line and one body line. Same self-contained shape as a row — a definite pixel
- * width plus `lines: 1` — because anything else in a bubble has measured 0 tall
- * on the watch. 362 - 14 - 14 = 334, so the texts are 330 and leave a hair. */
-.quote {
+/* The quoted original of a reply: two lines of the bubble itself, not a box
+ * inside it. Each line is the `.msg-meta` shape — definite pixel width, side
+ * margins, font-size and `lines: 1` in ONE class — because that is the shape
+ * that renders here; a nested auto-height container measured 0 tall and the
+ * whole quote disappeared (1.3.1). The colour difference is what makes it read
+ * as "this is the original", and it costs no extra node. */
+.quote-meta {
   width: 362px;
   margin-left: 16px;
   margin-right: 16px;
-  margin-top: 8px;
-  border-radius: 14px;
-  background-color: #1f1f1f;
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-/* On a pink bubble a dark grey box reads as a hole; a pale one keeps the
- * "this is a quote" layering visible without a second accent colour. */
-.quote-mine {
-  background-color: #ffc2d6;
-}
-
-.quote-meta {
-  width: 330px;
-  margin-left: 14px;
-  margin-top: 6px;
-  font-size: 16px;
+  margin-top: 10px;
+  font-size: 17px;
   font-weight: 600;
   color: #ffb3c8;
   lines: 1;
@@ -1193,15 +1219,15 @@ export default {
 }
 
 .quote-meta-mine {
-  color: #7a3b4d;
+  color: #56232f;
 }
 
 .quote-text {
-  width: 330px;
-  margin-left: 14px;
+  width: 362px;
+  margin-left: 16px;
+  margin-right: 16px;
   margin-top: 2px;
-  margin-bottom: 8px;
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 500;
   color: #d9d9d9;
   lines: 1;
@@ -1503,7 +1529,8 @@ export default {
 
 .emoji-glyph {
   width: 96px;
-  font-size: 38px;
+  /* A name, not a glyph: 「微笑」 at 38px would overrun the 96px key. */
+  font-size: 24px;
   color: #ffffff;
   text-align: center;
   lines: 1;
@@ -1573,16 +1600,12 @@ export default {
 .reaction-summary {
   width: 381px;
 }
-/* 413 - 16 - 16 for the bubble texts; the quote box is 32 narrower again, and
- * its own texts sit 14 inside that (381 - 28 - 4). */
-.quote {
+/* 413 - 16 - 16 for the bubble texts, the quote lines included. */
+.quote-meta {
   width: 381px;
 }
-.quote-meta {
-  width: 349px;
-}
 .quote-text {
-  width: 349px;
+  width: 381px;
 }
 /* The rect keyboard is 283 tall (255 keys + 28 candidates), not 321. */
 .emoji-panel {

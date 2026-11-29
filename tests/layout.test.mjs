@@ -265,22 +265,35 @@ test('the chat bubbles wrap: a body of single-line row slots, no height, no nest
   )
 })
 
-test('the quote box and the emoji sheet keep their pixel boxes', () => {
-  // A reply carries the original inside its bubble; it is a box narrower than
-  // the bubble, and its two texts are one line each — the same shape that
-  // renders everywhere else on this firmware.
+test('the quote lines and the emoji sheet keep their pixel boxes', () => {
+  // A reply carries the original as two *direct* children of the bubble, each
+  // the `.msg-meta` shape. 1.3.0 wrapped them in an auto-height div inside the
+  // bubble; on this firmware that container laid out to nothing and the quote
+  // was invisible, so the nesting is what this test now forbids.
   const { base, circle, rect } = shapes(pages.chat.split('<style>')[1].split('</style>')[0])
-  assert.equal(size(base, circle, ['.quote', 'width']), 362, 'circle: quote box is the bubble minus its margins')
-  assert.equal(size(base, rect, ['.quote', 'width']), 381)
-  for (const [shape, box] of [['circle', 330], ['rect', 349]]) {
+  assert.equal(blocks(base, '.quote').length, 0, 'no container inside the bubble for a quote')
+  for (const [shape, width] of [['circle', 362], ['rect', 381]]) {
     for (const selector of ['.quote-meta', '.quote-text']) {
-      assert.equal(size(base, shape === 'rect' ? rect : circle, [selector, 'width']), box, `${shape} ${selector}`)
+      assert.equal(size(base, shape === 'rect' ? rect : circle, [selector, 'width']), width, `${shape} ${selector}`)
       for (const block of blocks(base, selector)) {
         assert.match(block, /lines:\s*1;/, `${selector} must be a single-line text`)
         assert.match(block, /font-size:\s*\d+px/, `${selector} needs its font size in the same block`)
+        assert.match(block, /margin-left:\s*16px;/, `${selector} sits at the bubble's own inset`)
+        assert.doesNotMatch(block, /height:/, `${selector} must not set a height`)
       }
     }
   }
+  const quoteTemplate = templateOf(pages.chat)
+  assert.match(
+    quoteTemplate,
+    /<text class="quote-meta [^"]*" if="\{\{ \$item\.quoted \}\}">/,
+    'the quote author line is a text child of the bubble'
+  )
+  assert.match(
+    quoteTemplate,
+    /<text class="quote-text [^"]*" if="\{\{ \$item\.quoted && \$item\.quoteText \}\}">/,
+    'the quoted body is a text child of the bubble, and only exists when there is text'
+  )
 
   // The emoji sheet replaces the keyboard, so it has to sit in the keyboard's
   // box: absolute at the bottom of the page, 480x321 on the round screen and

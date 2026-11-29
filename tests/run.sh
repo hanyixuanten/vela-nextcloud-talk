@@ -31,7 +31,9 @@ sed -e "s#from '@system.fetch'#from './fetch-double.mjs'#" \
     -e "s#from '@system.network'#from './network-double.mjs'#" \
     "$ROOT/src/common/scripts/network.js" > "$BUILD/network.mjs"
 cp "$ROOT/src/common/scripts/base64.js" "$BUILD/base64.mjs"
-cp "$ROOT/src/common/scripts/format.js" "$BUILD/format.mjs"
+sed -e "s#from './emoji'#from './emoji.mjs'#" \
+    "$ROOT/src/common/scripts/format.js" > "$BUILD/format.mjs"
+cp "$ROOT/src/common/scripts/emoji.js" "$BUILD/emoji.mjs"
 cp "$ROOT/src/common/scripts/roomlink.js" "$BUILD/roomlink.mjs"
 sed -e "s#from './roomlink'#from './roomlink.mjs'#" \
     "$ROOT/src/common/scripts/protocol.js" > "$BUILD/protocol.mjs"
@@ -44,6 +46,7 @@ cp "$ROOT/tests/network-double.mjs" "$BUILD/network-double.mjs"
 
 fail=0
 "$NODE" "$ROOT/tests/units.test.mjs" || fail=1
+"$NODE" "$ROOT/tests/emoji.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/store.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/roomlink.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/protocol.test.mjs" || fail=1
