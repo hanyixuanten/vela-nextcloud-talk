@@ -24,6 +24,9 @@ const sends = []
 const toasts = []
 const navigations = []
 let sendFailure = false
+// The id the fake server gives the next sent message; 0 keeps the historical
+// behaviour (100 for a plain send, 114 for a reply).
+let nextSentId = 0
 const mutations = []
 const mutate = (counts) => mutations.at(-1).resolve(counts)
 const timers = new Map()
@@ -62,7 +65,7 @@ const ctx = {
     sendMessage: async (token, text, replyTo) => {
       sends.push({ token, text, replyTo })
       if (sendFailure) throw new Error('offline')
-      return message(replyTo ? 114 : 100)
+      return message(nextSentId || (replyTo ? 114 : 100))
     },
     setReaction: (token, id, emoji, active) => new Promise((resolve, reject) =>
       mutations.push({ args: [token, id, emoji, active], resolve, reject })),
@@ -73,6 +76,11 @@ const ctx = {
 }
 runInNewContext(script, ctx)
 const scrollOffsets = []
+// Whether the list node exists right now. Sending a message destroys and
+// rebuilds the `.main` block (both page states are `if`), so the <scroll> a
+// jump was aimed at is gone by the time the answer arrives; the page has to
+// survive `$element` returning nothing.
+let scrollNodePresent = true
 // The page declares its state under `private`, not `data`: a page VM may not
 // carry `data` and `protected` at the same time (see chat.ux), and `protected`
 // is how the room arrives.
@@ -82,7 +90,7 @@ const page = Object.assign(ctx.page, ctx.page.private, {
   // The page only ever reaches for the scroll container (scrollTo when it jumps
   // to the newest message or back to the top of history). Anything else is a bug
   // in the page, not a stub to fill in, so it stays undefined.
-  $element: (id) => (id === 'chat-scroll'
+  $element: (id) => (id === 'chat-scroll' && scrollNodePresent
     ? { scrollTo: ({ top }) => scrollOffsets.push(top) }
     : undefined)
 })
@@ -91,6 +99,18 @@ const respond = (list, lastGiven = 0, notModified = false) => requests.at(-1).re
   messages: list.map(message), lastGiven, notModified
 })
 const pollTimers = () => [...timers.entries()].filter(([, timer]) => timer.delay !== SCROLL_RETRY_MS)
+// Deferred scroll attempts, which the page chains after every jump.
+const scrollTimers = () => [...timers.entries()].filter(([, timer]) => timer.delay === SCROLL_RETRY_MS)
+const runScrollTimers = () => {
+  for (let round = 0; round < 6; round += 1) {
+    const pending = scrollTimers()
+    if (!pending.length) return
+    for (const [id, { fn }] of pending) {
+      timers.delete(id)
+      fn()
+    }
+  }
+}
 const tick = () => {
   const pending = pollTimers()
   assert.equal(pending.length, 1, 'exactly one poll timer')
@@ -229,7 +249,10 @@ assert.equal(page.pollOnce(), undefined, 'no concurrent read during a reaction m
 assert.equal(page.toggleReaction('👍'), undefined)
 mutate({ '👍': 100, '💤': 400 })
 await add
-assert.equal(visibleRow().reactionSummary, '👍•99+')
+// Every emoji the server reports is displayed, not just the three this watch
+// can send, sorted by count — 💤 came from another client and used to vanish.
+assert.equal(visibleRow().reactionSummary, '💤99+  👍•99+')
+assert.deepEqual(Array.from(visibleRow().reactionSelf), ['👍'])
 assert.equal(pollTimers().length, 1)
 page.selectMessage(114)
 page.openPicker()
@@ -238,7 +261,7 @@ const remove = page.toggleReaction('👍')
 assert.deepEqual(mutations.at(-1).args, ['tokA', 114, '👍', false])
 mutations.at(-1).reject(new Error('read only'))
 await remove
-assert.equal(visibleRow().reactionSummary, '👍•99+')
+assert.equal(visibleRow().reactionSummary, '💤99+  👍•99+')
 assert.equal(toasts.at(-1), 'read only')
 page.selectMessage(114)
 page.openPicker()
@@ -317,3 +340,87 @@ assert.equal(nav.uri, 'pages/message')
 assert.equal(nav.params.text, '文字')
 assert.equal(typeof nav.params.meta, 'string')
 console.log('  ok   the 展开全文 line opens pages/message with the full text')
+
+// ------------------------------------------------------- quote replies, on screen
+// A reply renders the original inside its bubble. Talk hands the full parent
+// over with the message; a deleted original arrives as a stub.
+const quoteOf = (view) => ({ quoted: view.quoted, meta: view.quoteMeta, text: view.quoteText })
+assert.deepEqual(
+  quoteOf(page.toView({
+    id: 300,
+    message: '收到',
+    timestamp: 5,
+    parent: { id: 114, message: '原文', actorDisplayName: 'Bob', timestamp: 1 }
+  })),
+  { quoted: true, meta: 'Bob', text: '原文' }
+)
+assert.deepEqual(
+  quoteOf(page.toView({ id: 301, message: '收到', timestamp: 5, parent: { id: 114, deleted: true } })),
+  { quoted: true, meta: 'chat.deleted', text: '' },
+  'a deleted original still marks the bubble as a reply'
+)
+assert.equal(page.toView({ id: 302, message: 'hi', timestamp: 5 }).quoted, false, 'a plain message has no quote box')
+console.log('  ok   a reply displays the quoted original, deleted originals included')
+
+// Sending a reply: draft and target are cleared, the new row carries the quote
+// even when the send response omits `parent` (filled in from the row replied
+// to), and the list ends up at the newest row.
+page.onHide()
+page.visible = true
+page.setDraft('收到')
+page.selectReply(114)
+assert.equal(page.replyId, 114)
+nextSentId = 200
+scrollNodePresent = false // the send rebuilds `.main`; the old node is gone
+await page.send()
+const sentRow = page.messages.find((row) => row.id === 200)
+assert.ok(sentRow, 'the sent message is inserted')
+assert.equal(sentRow.quoteText, '文字', 'the quote falls back to the row that was replied to')
+assert.equal(page.replyId, 0)
+assert.equal(page.draft, '')
+assert.equal(scrollOffsets.at(-1) === 100000, true, 'the jump happened before the list was rebuilt')
+const jumpsBefore = scrollOffsets.length
+scrollNodePresent = true
+runScrollTimers()
+assert.ok(scrollOffsets.length > jumpsBefore, 'the rebuild is followed by another jump')
+assert.equal(scrollOffsets.at(-1), 100000, 'the retries land on the newest row, not the oldest')
+nextSentId = 0
+page.onHide()
+page.visible = true
+console.log('  ok   sending scrolls to the newest row even though the list node is rebuilt')
+
+// ------------------------------------------------------------- emoji on the watch
+// The keyboard has no emoji keys, so the sheet is the only way to send one; the
+// inserted glyph goes through setDraft, i.e. the same path as a keypress.
+page.startEdit()
+assert.equal(page.emojiOpen, false, 'the keyboard wins by default')
+page.toggleEmoji()
+assert.equal(page.emojiOpen, true)
+page.insertEmoji('👍')
+page.insertEmoji('❤️')
+assert.equal(page.draft, '👍❤️')
+page.toggleEmoji()
+assert.equal(page.emojiOpen, false, 'the same button brings the keyboard back')
+page.stopEdit()
+assert.equal(page.emojiOpen, false, 'closing the editor closes the sheet')
+assert.equal(page.draft, '👍❤️', 'the draft survives closing the editor')
+// Emoji are two units wide, like a CJK glyph: a row of them must wrap, not
+// overflow the 362px text box (this is what glyphCost() is for).
+const emojiRows = splitRows('🙂'.repeat(40), 23)
+assert.ok(emojiRows.length > 1, 'a run of emoji wraps')
+for (const row of emojiRows) assert.ok(Array.from(row).length <= 16, `row too wide: ${row}`)
+assert.deepEqual(Array.from(splitRows('a🙂b', 23)), ['a🙂b'], 'a variation selector does not cost a slot')
+console.log('  ok   the emoji sheet feeds the draft and emoji are measured as wide glyphs')
+
+// --------------------------------------------------------- read state: display
+// The count the room arrived with is shown in the header and cleared as soon as
+// the read marker is accepted, so the list badge cannot stay stale.
+page.onShow()
+await setImmediate()
+page.unread = 3
+const readClear = page.loadInitial()
+respond(ascending(215, 204), 204)
+await readClear
+assert.equal(page.unread, 0, 'an accepted read marker clears the header count')
+assert.equal(read.at(-1), 215)
+console.log('  ok   the unread count shows on arrival and drops when the read marker lands')

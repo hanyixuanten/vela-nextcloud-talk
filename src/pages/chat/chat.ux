@@ -16,6 +16,7 @@
           <text class="back-icon">‹</text>
         </div>
         <text class="bar-title">{{ title }}</text>
+        <text class="unread-mark" if="{{unread > 0}}">{{ unread }} {{ $t('chat.unread') }}</text>
         <text class="t-caption offline-mark" if="{{error}}">{{ $t('chat.offline') }}</text>
       </div>
 
@@ -42,6 +43,16 @@
 
           <div class="msg {{ $item.mine ? 'msg-mine' : '' }} {{ $item.id === actionId ? 'msg-selected' : '' }}" for="{{messages}}" @longpress="selectMessage($item.id)">
             <text class="msg-meta {{ $item.mine ? 'msg-meta-mine' : '' }}">{{ $item.meta }}</text>
+            <!-- The quoted original, for a message sent as a reply. Talk hands
+                 the parent over with every reply (and with every forward poll
+                 that returns one), so this needs no extra request; a deleted
+                 parent arrives as `{id, deleted:true}` and says so. Same shape
+                 as the rest of the bubble: a definite pixel width and `lines:1`
+                 per text, inside a box that is narrower than the bubble. -->
+            <div class="quote {{ $item.mine ? 'quote-mine' : '' }}" if="{{ $item.quoted }}">
+              <text class="quote-meta {{ $item.mine ? 'quote-meta-mine' : '' }}">{{ $item.quoteMeta }}</text>
+              <text class="quote-text {{ $item.mine ? 'quote-text-mine' : '' }}" if="{{ $item.quoteText }}">{{ $item.quoteText }}</text>
+            </div>
             <!-- One text per visual line, four hand-indexed slots, each a direct
                  child of the bubble with the same shape as the meta line above:
                  a definite width plus `lines: 1` (see .msg-row-normal). Rows are
@@ -59,7 +70,10 @@
                  the detail page: a tap on the bubble itself stays free for the
                  long-press action sheet to keep owning its own gesture. -->
             <text class="msg-more {{ $item.mine ? 'msg-more-mine' : '' }}" if="{{ $item.more }}" @click="openDetail($item.id)">{{ $t('chat.more') }}</text>
-            <text class="reaction-summary" if="{{!!$item.reactionSummary}}">{{ $item.reactionSummary }}</text>
+            <!-- Tapping the reactions picks the same message and opens the
+                 emoji picker, so a reaction can be changed without finding the
+                 long-press first. -->
+            <text class="reaction-summary" if="{{!!$item.reactionSummary}}" @click="reactTo($item.id)">{{ $item.reactionSummary }}</text>
           </div>
         </div>
       </scroll>
@@ -112,14 +126,51 @@
         <div class="pill editor-cancel" @click="stopEdit">
           <text class="pill-small-text">{{ $t('common.cancel') }}</text>
         </div>
+        <!-- The keyboard cannot type an emoji, so the panel below is the only
+             way to send one. The label doubles as the way back to the keys. -->
+        <div class="pill editor-emoji" @click="toggleEmoji">
+          <text class="pill-small-text">{{ emojiOpen ? $t('chat.keyboard') : $t('chat.emoji') }}</text>
+        </div>
         <div class="pill pill-primary editor-send" @click="send">
           <text class="pill-small-text">{{ sending ? $t('chat.sending') : $t('chat.send') }}</text>
         </div>
       </div>
     </div>
 
+    <!-- Emoji sheet: the same 480x321 box the keyboard occupies, drawn on top
+         of it (both are absolute, and the keyboard is hidden while this is
+         open). Four rows of four hand-written keys rather than a `for` over a
+         grid: this firmware shares the `$idx` key between nested loops, so a
+         nested loop is the one thing that must not be used here. -->
+    <div class="emoji-panel" if="{{editing && emojiOpen}}">
+      <div class="emoji-row">
+        <div class="emoji-key" @click="insertEmoji('😀')"><text class="emoji-glyph">😀</text></div>
+        <div class="emoji-key" @click="insertEmoji('😂')"><text class="emoji-glyph">😂</text></div>
+        <div class="emoji-key" @click="insertEmoji('😅')"><text class="emoji-glyph">😅</text></div>
+        <div class="emoji-key" @click="insertEmoji('😍')"><text class="emoji-glyph">😍</text></div>
+      </div>
+      <div class="emoji-row">
+        <div class="emoji-key" @click="insertEmoji('😭')"><text class="emoji-glyph">😭</text></div>
+        <div class="emoji-key" @click="insertEmoji('😮')"><text class="emoji-glyph">😮</text></div>
+        <div class="emoji-key" @click="insertEmoji('😡')"><text class="emoji-glyph">😡</text></div>
+        <div class="emoji-key" @click="insertEmoji('😴')"><text class="emoji-glyph">😴</text></div>
+      </div>
+      <div class="emoji-row">
+        <div class="emoji-key" @click="insertEmoji('👍')"><text class="emoji-glyph">👍</text></div>
+        <div class="emoji-key" @click="insertEmoji('👎')"><text class="emoji-glyph">👎</text></div>
+        <div class="emoji-key" @click="insertEmoji('👏')"><text class="emoji-glyph">👏</text></div>
+        <div class="emoji-key" @click="insertEmoji('🙏')"><text class="emoji-glyph">🙏</text></div>
+      </div>
+      <div class="emoji-row">
+        <div class="emoji-key" @click="insertEmoji('❤️')"><text class="emoji-glyph">❤️</text></div>
+        <div class="emoji-key" @click="insertEmoji('🎉')"><text class="emoji-glyph">🎉</text></div>
+        <div class="emoji-key" @click="insertEmoji('🔥')"><text class="emoji-glyph">🔥</text></div>
+        <div class="emoji-key" @click="insertEmoji('🤔')"><text class="emoji-glyph">🤔</text></div>
+      </div>
+    </div>
+
     <input-method
-      hide="{{!editing}}"
+      hide="{{!editing || emojiOpen}}"
       keyboardtype="{{keyboardType}}"
       <!-- if true: process.env.SHAPE === 'CIRCLE' -->
       screentype="circle"
@@ -163,6 +214,9 @@ const PREVIEW_ROWS = 4
 const MESSAGE_LIMIT = 2000
 const DRAFT_VIEW_LIMIT = 60
 const REPLY_VIEW_LIMIT = 48
+// How much of the quoted original fits in the quote box inside a bubble.
+const QUOTE_TEXT_LIMIT = 40
+const QUOTE_AUTHOR_LIMIT = 24
 const PAGE_SIZE = 12
 // Messages kept in the list. 16 is a bit over two screens on the round shape and
 // 8 on the rect one, and it is the real memory bound: every row is a text node
@@ -181,6 +235,14 @@ const REACTIONS = ['👍', '❤️', '😂']
 // reason — src/pages/message/dmpage, ScrollToEnd + 500ms).
 const SCROLL_BOTTOM = 100000
 const SCROLL_RETRY_MS = 200
+// Retries, not one: sending a message switches `editing` off, which destroys
+// and rebuilds the whole `.main` block (both states are `if`), so the <scroll>
+// the tap was aimed at is gone by the time the answer lands. The list then
+// starts at offset 0 — the *oldest* row — and the first jump either hits the
+// stale node or finds nothing at all. Three deferred attempts cover the rebuild
+// plus the content box settling; the last one is 600ms after the send, which is
+// past any first-paint delay this firmware has shown.
+const SCROLL_ATTEMPTS = 3
 
 function reactionMask(message) {
   const self = message.reactionsSelf
@@ -188,13 +250,33 @@ function reactionMask(message) {
     self.indexOf(emoji) >= 0 ? mask | (1 << i) : mask, 0) : 0
 }
 
-function describeReactions(counts, mask) {
-  return REACTIONS.map((emoji, i) => {
-    const count = counts && counts[emoji]
-    return Number.isInteger(count) && count > 0
-      ? emoji + (mask & (1 << i) ? '•' : '') + (count > 99 ? '99+' : count)
-      : ''
-  }).filter(Boolean).join('  ')
+/**
+ * One line of 「emoji + count」 for the bubble.
+ *
+ * Every emoji the server reports is shown, not just the three this app can
+ * send: a room that reacted with 💤 from a phone used to render as if nothing
+ * had happened. Sorted by count so the dominant reaction reads first, capped at
+ * three because `.reaction-summary` is one line. `•` marks the ones this watch
+ * has reacted with (from `reactionsSelf`).
+ */
+function describeReactions(counts, selfList) {
+  const self = Array.isArray(selfList) ? selfList : []
+  const entries = []
+  Object.keys(counts || {}).forEach((emoji) => {
+    const count = counts[emoji]
+    if (!Number.isInteger(count) || count <= 0) return
+    entries.push({ emoji: emoji, count: count, mine: self.indexOf(emoji) >= 0 })
+  })
+  entries.sort((a, b) => b.count - a.count)
+  return entries.slice(0, 3).map((entry) =>
+    entry.emoji + (entry.mine ? '•' : '') + (entry.count > 99 ? '99+' : entry.count)
+  ).join('  ')
+}
+
+/** Self reactions of a message as a fresh array (never a reference to server data). */
+function selfReactions(message) {
+  const self = message && message.reactionsSelf
+  return Array.isArray(self) ? self.slice() : []
 }
 
 function isReactionEvent(message) {
@@ -232,8 +314,15 @@ export default {
     actionReactable: false,
     pickerOpen: false,
     pickerChoices: [],
+    // The emoji sheet is shown instead of the keyboard, never next to it: the
+    // keyboard is 321px of a 480px screen, so there is no room for both.
+    emojiOpen: false,
     editing: false,
     loading: false,
+    // Unread count this room had when the list handed it over. It drops to 0 as
+    // soon as the read marker is accepted, so the header and the list badge
+    // agree without waiting for the list page's next refresh.
+    unread: 0,
     olderCursor: 0,
     browsingHistory: false,
     sending: false,
@@ -258,6 +347,11 @@ export default {
     if (shared && shared.pendingRoom) shared.pendingRoom = null
     this.token = this.token || pending.token || ''
     this.title = this.name || pending.name || 'Talk'
+    // pages/index passes the whole card (state.activeRoom) and only token/name
+    // through router params. `pendingRoom` normally carries the count too; the
+    // card is the fallback for an entry that did not.
+    const card = state.activeRoom && state.activeRoom.token === this.token ? state.activeRoom : {}
+    this.unread = Math.max(0, Number(pending.unread || card.unread || 0) || 0)
     this.pollInterval = 15000
     this.timer = null
     this.myUser = ''
@@ -283,7 +377,14 @@ export default {
     // A page that is being (re-)entered is not mid-edit: the keyboard belongs to
     // the foreground session that opened it, so returning from the detail page
     // or from the background must not leave it on screen.
-    if (!this.sending) this.editing = false
+    if (!this.sending) {
+      const rebuilt = this.editing
+      this.editing = false
+      this.emojiOpen = false
+      // Dropping the editor rebuilds the list node, and a fresh <scroll> starts
+      // at offset 0 — the oldest row. Put it back where the user left it.
+      if (rebuilt && this.initialised && !this.browsingHistory) this.scrollToLatest()
+    }
     this.releaseStaleReceive()
     // First entry already has onInit()'s read in flight; awaiting a second
     // storage read here only put a second round trip between the page appearing
@@ -345,10 +446,31 @@ export default {
     return Boolean(this.myName) && name === this.myName
   },
 
+  /**
+   * Local echo of the read marker.
+   *
+   * The server's copy of `unreadMessages` is what pages/index renders, and it
+   * is only read again when that page shows — a badge that keeps saying 「3」 in
+   * between reads as "已读 never worked". So the count is zeroed in the three
+   * places it is visible from here: this header, the room this page was opened
+   * with, and the cached list.
+   */
+  clearUnread() {
+    this.unread = 0
+    const active = state.activeRoom
+    if (active && active.token === this.token) active.unread = 0
+    if (Array.isArray(state.rooms)) {
+      state.rooms.forEach((room) => {
+        if (room && room.token === this.token) room.unread = 0
+      })
+    }
+  },
+
   onHide() {
     this.visible = false
     this.receiveGeneration += 1
     this.closeActions()
+    this.emojiOpen = false
     this.stopPolling()
     this.cancelScroll()
     this.receiving = false
@@ -367,6 +489,7 @@ export default {
     this.actionId = 0
     this.pickerOpen = false
     this.pickerChoices = []
+    this.emojiOpen = false
     if (typeof this.stopPolling === 'function') this.stopPolling()
     else if (this.timer !== null) {
       clearTimeout(this.timer)
@@ -528,10 +651,11 @@ export default {
         this.messages = this.messages.map((row) => {
           const event = snapshots[row.id]
           if (!row.reactable || !event) return row
-          const mask = reactionMask(event.parent)
+          const self = selfReactions(event.parent)
           return Object.assign({}, row, {
-            reactionMask: mask,
-            reactionSummary: describeReactions(event.parent.reactions, mask)
+            reactionSelf: self,
+            reactionMask: reactionMask(event.parent),
+            reactionSummary: describeReactions(event.parent.reactions, self)
           })
         })
         if (this.pickerOpen) this.openPicker()
@@ -540,7 +664,12 @@ export default {
       const readId = Math.max(newestSeen, newest)
       if (readId > (forward ? cursor : 0)) return readId
     }).then((id) => {
-      if (id && this.visible) return api.markRead(this.token, id).catch(() => undefined)
+      if (!id || !this.visible) return null
+      return api.markRead(this.token, id).then(() => {
+        // The server accepted the marker, so this room is read: drop the badge
+        // here instead of waiting for pages/index to re-read the list.
+        this.clearUnread()
+      }, () => undefined)
     }).catch((err) => {
       if (this.visible && !forward) this.error = (err && err.message) || '加载失败'
     }).then(() => {
@@ -584,31 +713,47 @@ export default {
   /**
    * Jump to the newest message (the bottom of the list).
    *
-   * `scrollTo` clamps to the content height, so the value can be "past the end".
-   * It is repeated once after SCROLL_RETRY_MS: on the first paint the content box
-   * may still have the old height, and the clamp would then stop short — the
-   * same reason HyperBilibili defers its ScrollToEnd by 500ms.
+   * `scrollTo` clamps to the content height, so the value can be "past the end"
+   * and nothing has to be measured. What it cannot survive is being called once:
+   * a fresh <scroll> node starts at offset 0, and this page rebuilds that node
+   * whenever `editing` flips (`.main` and `.editor` are mutually exclusive
+   * `if` blocks). Sending a message is exactly that case — the list was replaced
+   * while the request was in flight — so a single call either hit the stale node
+   * or found none, and the chat came back at the OLDEST row. Hence: one attempt
+   * now (harmless if the node is about to be replaced) plus SCROLL_ATTEMPTS
+   * deferred ones, each re-resolving the element.
    */
   scrollToLatest() {
-    const scroll = this.$element && this.$element('chat-scroll')
-    if (!scroll || typeof scroll.scrollTo !== 'function') return
-    const jump = () => {
-      try {
-        scroll.scrollTo({ top: SCROLL_BOTTOM })
-      } catch (err) {
-        console.log('chat: scrollTo failed: ' + ((err && err.message) || err))
-      }
-    }
-    jump()
-    // One pending scroll at a time; a second load inside 200ms supersedes it.
     this.cancelScroll()
     this.pendingScroll = true
-    this.scrollTimer = setTimeout(() => {
+    this.scrollAttempt = 0
+    this.jumpToBottom()
+    const retry = () => {
       this.scrollTimer = null
       if (!this.pendingScroll) return
-      this.pendingScroll = false
-      jump()
-    }, SCROLL_RETRY_MS)
+      this.jumpToBottom()
+      this.scrollAttempt += 1
+      if (this.scrollAttempt < SCROLL_ATTEMPTS) {
+        this.scrollTimer = setTimeout(retry, SCROLL_RETRY_MS)
+      } else {
+        this.pendingScroll = false
+      }
+    }
+    // The deferred first retry also covers the content box still having the old
+    // height on the first paint (HyperBilibili defers its ScrollToEnd for the
+    // same reason — src/pages/message/dmpage, ScrollToEnd + 500ms).
+    this.scrollTimer = setTimeout(retry, SCROLL_RETRY_MS)
+  },
+
+  /** One jump, against whatever node exists right now. */
+  jumpToBottom() {
+    const scroll = this.$element && this.$element('chat-scroll')
+    if (!scroll || typeof scroll.scrollTo !== 'function') return
+    try {
+      scroll.scrollTo({ top: SCROLL_BOTTOM })
+    } catch (err) {
+      console.log('chat: scrollTo failed: ' + ((err && err.message) || err))
+    }
   },
 
   scrollToTop() {
@@ -627,7 +772,8 @@ export default {
     const mine = !isSystem && this.isMine(actorId, message)
     const author = clipDisplay(String(message.actorDisplayName || ''), 48)
     const reactable = !isSystem && message.deleted !== true && (!message.messageType || message.messageType === 'comment')
-    const mask = reactable ? reactionMask(message) : 0
+    const self = reactable ? selfReactions(message) : []
+    const quote = this.quoteOf(message.parent)
     // The full text is kept (up to MESSAGE_LIMIT) because the detail page shows
     // it verbatim; only the bubble is clipped, and by rows rather than by
     // characters, so the cut is at a line boundary the reader can see.
@@ -645,9 +791,39 @@ export default {
       meta: mine ? fmt.formatClock(message.timestamp) : author + ' · ' + fmt.formatClock(message.timestamp),
       mine: mine,
       replyable: !isSystem && message.isReplyable === true,
+      // The quoted original, shown above the body (see the template).
+      quoted: Boolean(quote),
+      quoteMeta: quote ? quote.meta : '',
+      quoteText: quote ? quote.text : '',
       reactable,
-      reactionMask: mask,
-      reactionSummary: reactable ? describeReactions(message.reactions, mask) : ''
+      reactionSelf: self,
+      reactionMask: reactable ? reactionMask(message) : 0,
+      reactionSummary: reactable ? describeReactions(message.reactions, self) : ''
+    }
+  },
+
+  /**
+   * The parent of a reply, reduced to two one-line strings.
+   *
+   * Talk sends the full parent object with a reply, and a `{id, deleted:true}`
+   * stub when the original has since been deleted — both have to be readable in
+   * a box that is one author line and one body line tall.
+   */
+  quoteOf(parent) {
+    if (!parent || !Number(parent.id)) return null
+    if (parent.deleted) return { meta: this.$t('chat.deleted'), text: '' }
+    const author = clipDisplay(String(parent.actorDisplayName || ''), QUOTE_AUTHOR_LIMIT)
+    const text = clipDisplay(fmt.renderMessage(parent).replace(/\s+/g, ' ').trim(), QUOTE_TEXT_LIMIT)
+    if (!author && !text) return null
+    return { meta: author, text: text }
+  },
+
+  /** Quote data built from a row already on screen (send response without `parent`). */
+  quoteOfRow(row) {
+    if (!row) return null
+    return {
+      meta: clipDisplay(String(row.meta || ''), QUOTE_AUTHOR_LIMIT),
+      text: clipDisplay(String(row.text || '').replace(/\s+/g, ' ').trim(), QUOTE_TEXT_LIMIT)
     }
   },
 
@@ -698,6 +874,18 @@ export default {
     if (this.replyId === id && id > 0) this.startReply()
   },
 
+  /**
+   * Reactions on an existing message, opened by tapping its reaction line: the
+   * long press is not the only way in, because the line is already on screen
+   * and is the obvious thing to poke when 想加一个表情.
+   */
+  reactTo(id) {
+    if (!this.visible || this.editing || this.sending || this.reacting) return
+    this.selectMessage(id)
+    if (this.actionId !== id || !this.actionReactable) return
+    this.openPicker()
+  },
+
   openPicker() {
     const row = this.messages.find((message) => message.id === this.actionId)
     if (!row || !row.reactable || this.reacting) return
@@ -720,16 +908,22 @@ export default {
     if (!row || !row.reactable) return
     const bit = 1 << i
     const active = !(row.reactionMask & bit)
+    // The optimistic state is expressed as a self array, not just a bit mask:
+    // the summary line is built from the same source as the server's.
+    const self = active
+      ? row.reactionSelf.concat(emoji)
+      : row.reactionSelf.filter((item) => item !== emoji)
+    const mask = active ? row.reactionMask | bit : row.reactionMask & ~bit
     this.reacting = true
     this.stopPolling()
     this.closeActions()
     return api.setReaction(this.token, id, emoji, active).then((counts) => {
       this.messages = this.messages.map((message) => {
         if (message.id !== id) return message
-        const mask = active ? message.reactionMask | bit : message.reactionMask & ~bit
         return Object.assign({}, message, {
+          reactionSelf: self,
           reactionMask: mask,
-          reactionSummary: counts ? describeReactions(counts, mask) : message.reactionSummary
+          reactionSummary: counts ? describeReactions(counts, self) : message.reactionSummary
         })
       })
     }).catch((err) => {
@@ -765,11 +959,35 @@ export default {
   startEdit() {
     if (!this.initialised || this.loading || this.browsingHistory || this.sending) return
     this.editing = true
+    this.emojiOpen = false
     this.error = ''
   },
 
+  /** Swap the keyboard for the emoji sheet (and back). */
+
+  toggleEmoji() {
+    if (!this.editing || this.sending) return
+    this.emojiOpen = !this.emojiOpen
+  },
+
+  /**
+   * Append one emoji to the draft. It goes through setDraft like a keypress, so
+   * the tail-of-draft preview, the 60-char window and 删除 all keep working.
+   */
+  insertEmoji(emoji) {
+    if (!this.editing || this.sending) return
+    this.setDraft(this.draft + String(emoji || ''))
+  },
+
   stopEdit() {
-    if (!this.sending) this.editing = false
+    if (this.sending) return
+    const rebuilt = this.editing
+    this.editing = false
+    this.emojiOpen = false
+    // Closing the editor rebuilds the message list, and a fresh <scroll> is at
+    // offset 0: without this, backing out of the keyboard left the user on the
+    // oldest message of the window.
+    if (rebuilt && this.initialised && !this.browsingHistory) this.scrollToLatest()
   },
 
   setDraft(value) {
@@ -793,21 +1011,36 @@ export default {
     const text = String(this.draft || '').trim()
     if (!text || this.sending || (this.browsingHistory && !this.replyId)) return
 
+    // Read before clearReply(): the response usually carries the parent itself,
+    // and this is the fallback when it does not.
+    const sentReplyId = this.replyId
     this.sending = true
-    return api.sendMessage(this.token, text, this.replyId || undefined)
+    return api.sendMessage(this.token, text, sentReplyId || undefined)
       .then((message) => {
         this.sending = false
         this.clearReply()
         this.setDraft('')
         this.editing = false
+        this.emojiOpen = false
         if (this.visible && this.browsingHistory) {
           this.loadInitial()
           return
         }
         if (this.visible && message && message.id) {
-          const trimmed = this.mergeViews([this.toView(message)], false)
+          const view = this.toView(message)
+          if (sentReplyId && !view.quoted) {
+            const source = this.quoteOfRow(this.messages.find((row) => row.id === sentReplyId))
+            if (source) {
+              view.quoted = true
+              view.quoteMeta = source.meta
+              view.quoteText = source.text
+            }
+          }
+          const trimmed = this.mergeViews([view], false)
           if (trimmed || !this.olderCursor) this.olderCursor = this.messages[0].id
           // The forward cursor must not skip intervening messages from others.
+          // Deferred inside: the list node is rebuilt by `editing = false`
+          // above, so a single synchronous jump would land on the oldest row.
           this.scrollToLatest()
         }
         this.schedulePoll(0)
@@ -862,6 +1095,17 @@ export default {
   margin-left: 8px;
 }
 
+/* Unread count the room arrived with. Set in the same pink as every other
+ * "needs attention" signal, and dropped to 0 as soon as the read marker is
+ * accepted (see clearUnread). */
+.unread-mark {
+  margin-left: 8px;
+  font-size: 17px;
+  font-weight: 600;
+  color: #ff7da8;
+  lines: 1;
+}
+
 /* Fixed design height, never `flex: 1`.
  *
  * This is the one thing every page here got wrong and the HyperBilibili template
@@ -914,6 +1158,58 @@ export default {
 
 .msg-selected {
   background-color: #3b3b3b;
+}
+
+/* The quoted original of a reply: a box narrower than the bubble, one author
+ * line and one body line. Same self-contained shape as a row — a definite pixel
+ * width plus `lines: 1` — because anything else in a bubble has measured 0 tall
+ * on the watch. 362 - 14 - 14 = 334, so the texts are 330 and leave a hair. */
+.quote {
+  width: 362px;
+  margin-left: 16px;
+  margin-right: 16px;
+  margin-top: 8px;
+  border-radius: 14px;
+  background-color: #1f1f1f;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+/* On a pink bubble a dark grey box reads as a hole; a pale one keeps the
+ * "this is a quote" layering visible without a second accent colour. */
+.quote-mine {
+  background-color: #ffc2d6;
+}
+
+.quote-meta {
+  width: 330px;
+  margin-left: 14px;
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #ffb3c8;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.quote-meta-mine {
+  color: #7a3b4d;
+}
+
+.quote-text {
+  width: 330px;
+  margin-left: 14px;
+  margin-top: 2px;
+  margin-bottom: 8px;
+  font-size: 18px;
+  font-weight: 500;
+  color: #d9d9d9;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.quote-text-mine {
+  color: #3d1520;
 }
 
 /* The meta line: 16px, one line, ellipsis. The reference shape for everything
@@ -1165,9 +1461,52 @@ export default {
   align-items: center;
 }
 
-.editor-cancel, .editor-send {
-  width: 46%;
+/* Three buttons, because the keyboard cannot type an emoji: 取消 | 表情/键盘 | 发送.
+ * 3 x 31% of the row leaves the space-between gaps the two-button version had. */
+.editor-cancel, .editor-emoji, .editor-send {
+  width: 31%;
   height: 58px;
+}
+
+/* Emoji sheet. Absolute like the keyboard it replaces: the keyboard's own root
+ * is `position: absolute; bottom: 0`, so the page never reserved its height and
+ * this must not either. 480x321 is the keyboard box on the round screen; the
+ * rect keyboard is 283 tall, so the shape block below shrinks the rows to fit. */
+.emoji-panel {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 480px;
+  height: 321px;
+  padding-top: 12px;
+  flex-direction: column;
+  align-items: center;
+  background-color: #000000;
+}
+
+.emoji-row {
+  width: 420px;
+  height: 72px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.emoji-key {
+  width: 96px;
+  height: 64px;
+  border-radius: 20px;
+  background-color: #262626;
+  justify-content: center;
+  align-items: center;
+}
+
+.emoji-glyph {
+  width: 96px;
+  font-size: 38px;
+  color: #ffffff;
+  text-align: center;
+  lines: 1;
 }
 
 /* if true: process.env.SHAPE === 'CIRCLE' */
@@ -1233,6 +1572,27 @@ export default {
 }
 .reaction-summary {
   width: 381px;
+}
+/* 413 - 16 - 16 for the bubble texts; the quote box is 32 narrower again, and
+ * its own texts sit 14 inside that (381 - 28 - 4). */
+.quote {
+  width: 381px;
+}
+.quote-meta {
+  width: 349px;
+}
+.quote-text {
+  width: 349px;
+}
+/* The rect keyboard is 283 tall (255 keys + 28 candidates), not 321. */
+.emoji-panel {
+  height: 283px;
+}
+.emoji-row {
+  height: 64px;
+}
+.emoji-key {
+  height: 56px;
 }
 /* The RECT block used to put `align-self: flex-end` on .msg-mine. This
  * firmware logs "Unknown style - alignSelf" and ignores it, so own bubbles have

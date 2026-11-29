@@ -265,6 +265,47 @@ test('the chat bubbles wrap: a body of single-line row slots, no height, no nest
   )
 })
 
+test('the quote box and the emoji sheet keep their pixel boxes', () => {
+  // A reply carries the original inside its bubble; it is a box narrower than
+  // the bubble, and its two texts are one line each — the same shape that
+  // renders everywhere else on this firmware.
+  const { base, circle, rect } = shapes(pages.chat.split('<style>')[1].split('</style>')[0])
+  assert.equal(size(base, circle, ['.quote', 'width']), 362, 'circle: quote box is the bubble minus its margins')
+  assert.equal(size(base, rect, ['.quote', 'width']), 381)
+  for (const [shape, box] of [['circle', 330], ['rect', 349]]) {
+    for (const selector of ['.quote-meta', '.quote-text']) {
+      assert.equal(size(base, shape === 'rect' ? rect : circle, [selector, 'width']), box, `${shape} ${selector}`)
+      for (const block of blocks(base, selector)) {
+        assert.match(block, /lines:\s*1;/, `${selector} must be a single-line text`)
+        assert.match(block, /font-size:\s*\d+px/, `${selector} needs its font size in the same block`)
+      }
+    }
+  }
+
+  // The emoji sheet replaces the keyboard, so it has to sit in the keyboard's
+  // box: absolute at the bottom of the page, 480x321 on the round screen and
+  // 283 tall on the rect one (255 keys + 28 candidate row), never in flow.
+  const panel = blocks(base, '.emoji-panel')[0]
+  assert.ok(panel, '.emoji-panel must be styled')
+  assert.match(panel, /position:\s*absolute;/)
+  assert.match(panel, /bottom:\s*0;/)
+  assert.equal(size(base, ['.emoji-panel', 'height']), 321)
+  assert.equal(size(base, rect, ['.emoji-panel', 'height']), 283)
+  // Four rows of four: the panel has to be tall enough for them, or the last
+  // row lands under the page edge.
+  const row = size(base, rect, ['.emoji-row', 'height'])
+  const padding = size(base, ['.emoji-panel', 'padding-top'])
+  assert.ok(row * 4 + padding <= 283, 'four emoji rows must fit the rect panel')
+  const glyph = blocks(base, '.emoji-glyph')[0]
+  assert.match(glyph, /width:\s*\d+px/, 'an emoji needs a definite width like any other text')
+  assert.match(glyph, /lines:\s*1;/)
+  // The template drives insertion through one handler (the draft path), never
+  // an inline style, and the sheet is exclusive with the keyboard.
+  const template = templateOf(pages.chat)
+  assert.match(template, /@click="insertEmoji\('/, 'the sheet inserts emoji into the draft')
+  assert.match(template, /hide="\{\{!editing \|\| emojiOpen\}\}"/, 'the keyboard is hidden while the sheet is open')
+})
+
 test('the full-message page is a fixed-height scroll with a pixel-width body', () => {
   // pages/message is the 展开全文 target: one message, unbounded length, so it is
   // the only page whose body text wraps naturally instead of being pre-split

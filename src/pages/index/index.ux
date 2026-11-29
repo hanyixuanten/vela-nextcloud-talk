@@ -260,7 +260,10 @@ export default {
     // params do not arrive; pages/chat clears it after reading, so a stale room
     // can never leak into the next one.
     const shared = sharedOf(this, state)
-    if (shared && shared !== state) shared.pendingRoom = { token: room.token, name: room.name }
+    // `unread` rides along for the chat header (see pages/chat.clearUnread).
+    if (shared && shared !== state) {
+      shared.pendingRoom = { token: room.token, name: room.name, unread: room.unread }
+    }
     nav.navigate(
       this,
       ROUTE.chat,

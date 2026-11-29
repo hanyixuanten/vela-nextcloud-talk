@@ -46,6 +46,26 @@ export function isWideChar(code) {
 }
 
 /**
+ * Width of one *code point* (not one UTF-16 unit) in half-latin units.
+ *
+ * Emoji live above the BMP, so they arrive here as a single code point of two
+ * UTF-16 units — the old `charCodeAt(0)` read the high surrogate and cost the
+ * pair 1 unit, which is why a bubble full of emoji overflowed its 362px row.
+ * Zero-width joiners and variation selectors (the U+FE0F in ❤️) cost nothing:
+ * they are invisible, and charging them for a slot wrapped rows too early.
+ */
+export function glyphCost(ch) {
+  if (!ch) return 0
+  const code = typeof ch.codePointAt === 'function' ? ch.codePointAt(0) : ch.charCodeAt(0)
+  if (code === 0x200d || code === 0xfe0f || code === 0xfe0e) return 0
+  // Emoji, pictographs and the dingbat/arrow block the emoji set borrows from.
+  if (code >= 0x1f000 && code <= 0x1faff) return 2
+  if (code >= 0x2190 && code <= 0x2bff) return 2
+  if (code >= 0x2600 && code <= 0x27bf) return 2
+  return isWideChar(code) ? 2 : 1
+}
+
+/**
  * Splits text into single-line rows of at most `ROW_WIDTH` design pixels.
  *
  * A row is a fixed-width `lines: 1` text, so the wrapping has to be estimated:
@@ -73,7 +93,7 @@ export function splitRows(text, size, maxRows) {
     let row = ''
     let used = 0
     for (let i = 0; i < chars.length; i += 1) {
-      const cost = isWideChar(chars[i].charCodeAt(0)) ? 2 : 1
+      const cost = glyphCost(chars[i])
       if (row && used + cost > perRow) {
         rows.push(row)
         row = ''
@@ -115,7 +135,7 @@ export function countRows(text, size) {
     rows += 1
     const chars = Array.from(paragraph)
     for (let i = 0; i < chars.length; i += 1) {
-      const cost = isWideChar(chars[i].charCodeAt(0)) ? 2 : 1
+      const cost = glyphCost(chars[i])
       if (used + cost > perRow) {
         rows += 1
         used = 0
@@ -152,6 +172,7 @@ export default {
   scaleName,
   fontSizeOf,
   isWideChar,
+  glyphCost,
   splitRows,
   countRows,
   clipDisplay,
