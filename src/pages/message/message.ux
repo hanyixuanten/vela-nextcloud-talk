@@ -40,7 +40,11 @@ export default {
   protected: {
     text: '',
     meta: '',
-    scale: 'normal'
+    scale: 'normal',
+    // Passed by pages/chat.openDetail so the nav.leave fallback can rebuild
+    // the chat page with its room identity if router.back() is dropped.
+    token: '',
+    name: ''
   },
 
   private: {
@@ -60,11 +64,13 @@ export default {
     this.caption = String(this.meta || fallback.meta || '')
     this.size = scaleName(this.scale || fallback.scale)
     this.leftPage = false
+    this.leaving = false
   },
 
   onShow() {
     this.leftPage = false
     this.destroyedPage = false
+    this.leaving = false
   },
 
   onHide() {
@@ -79,10 +85,21 @@ export default {
     this.body = ''
   },
 
+  onBackPress() {
+    this.goBack()
+    return true
+  },
+
   goBack() {
-    // Opened with nav.navigate (which may have used replace), so back() alone is
-    // not trustworthy: land on the conversation either way.
-    nav.leave(ROUTE.chat)
+    if (this.leaving) return
+    this.leaving = true
+    // Prefer router.back(): chat is still mounted underneath (navigate uses
+    // push), so its list, draft and scroll offset survive. Pass token/name as
+    // fallback params for the rare replace path; chat restores its snapshot.
+    const params = this.token ? { token: this.token, name: this.name || 'Talk' } : null
+    nav.leave(ROUTE.chat, params, () => {
+      this.leaving = false
+    }, this.$t('chat.backfailed'))
   }
 }
 </script>

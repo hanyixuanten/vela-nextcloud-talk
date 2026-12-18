@@ -127,6 +127,7 @@ import state from '../../common/scripts/state'
 import { ROUTE } from '../../common/scripts/launch'
 import { sharedOf } from '../../common/scripts/shared'
 import { parseRoomLink, buildRoomLink } from '../../common/scripts/roomlink'
+import nav from '../../common/scripts/nav'
 
 function trimLastChar(text) {
   const source = String(text || '')
@@ -244,6 +245,21 @@ export default {
   stopEdit() {
     this.editing = false
     this.activeIndex = -1
+  },
+
+  onBackPress() {
+    if (this.editing) {
+      this.stopEdit()
+      return true
+    }
+    this.goBack()
+    return true
+  },
+
+  goBack() {
+    if (this.submitting) return
+    // Pushed from settings: back() returns there; a fallback lands on home.
+    nav.leave(ROUTE.home)
   },
 
   nextField() {
@@ -375,7 +391,7 @@ export default {
             api.configure(named)
             prompt.showToast({ message: this.$t('login.saved'), duration: 1500 })
             this.releaseSubmit()
-            router.replace({ uri: ROUTE.home })
+            nav.reset(ROUTE.home)
           })
       })
       .catch((err) => {
@@ -468,7 +484,7 @@ export default {
             api.configure(named)
             prompt.showToast({ message: this.$t('login.publicJoined'), duration: 1500 })
             this.releaseSubmit()
-            router.replace({ uri: ROUTE.home })
+            nav.reset(ROUTE.home)
           })
       })
       .catch((err) => {

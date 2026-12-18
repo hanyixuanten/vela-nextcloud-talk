@@ -26,7 +26,9 @@ export const ROUTE = {
   chat: 'pages/chat',
   // Full text of one message, opened from the chat bubble's 展开全文 line.
   message: 'pages/message',
-  settings: 'pages/settings'
+  settings: 'pages/settings',
+  // Version, build time and commit, opened from Settings -> About.
+  about: 'pages/about'
 }
 
 /**

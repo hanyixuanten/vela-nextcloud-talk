@@ -46,6 +46,8 @@ cp "$ROOT/tests/network-double.mjs" "$BUILD/network-double.mjs"
 
 fail=0
 "$NODE" "$ROOT/tests/units.test.mjs" || fail=1
+"$NODE" "$ROOT/tests/tailrows.test.mjs" || fail=1
+"$NODE" "$ROOT/tests/about.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/emoji.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/store.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/roomlink.test.mjs" || fail=1
@@ -56,6 +58,7 @@ fail=0
 "$NODE" "$ROOT/tests/launch-gate.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/layout.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/navigation.test.mjs" || fail=1
+"$NODE" "$ROOT/tests/nav-runtime.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/page-vm.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/tap-recovery.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/chat.test.mjs" || fail=1

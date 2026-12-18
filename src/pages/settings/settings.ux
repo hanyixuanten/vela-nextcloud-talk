@@ -33,6 +33,11 @@
           <text class="row-value">{{ keyboardType }}</text>
         </div>
 
+        <div class="row" @click="cyclePageSize">
+          <text class="row-label">{{ $t('settings.pageSize') }}</text>
+          <text class="row-value">{{ pageSize }} {{ $t('settings.pageSizeUnit') }}</text>
+        </div>
+
         <div class="row" @click="openAbout">
           <text class="row-label">{{ $t('settings.about') }}</text>
           <text class="row-value">{{ version }}</text>
@@ -47,7 +52,6 @@
 </template>
 
 <script>
-import router from '@system.router'
 import prompt from '@system.prompt'
 import store from '../../common/scripts/store'
 import state from '../../common/scripts/state'
@@ -63,6 +67,7 @@ export default {
     accountLabel: '',
     publicMode: false,
     keyboardType: 'QWERTY',
+    pageSize: store.DEFAULT_PAGE_SIZE,
     clearArmed: false
   },
 
@@ -71,6 +76,7 @@ export default {
       state.settings = settings
       state.ready = store.isConfigured(settings)
       this.keyboardType = settings.keyboardType || 'QWERTY'
+      this.pageSize = store.normalizePageSize(settings.pageSize)
       this.refreshLabels(settings)
     })
   },
@@ -166,6 +172,7 @@ export default {
     store.load().then((settings) => {
       state.settings = settings
       this.keyboardType = settings.keyboardType || 'QWERTY'
+      this.pageSize = store.normalizePageSize(settings.pageSize)
       this.refreshLabels(settings)
     })
     console.log('settings save failed: ' + ((err && err.message) || err))
@@ -178,6 +185,14 @@ export default {
     this.persist({ keyboardType: value }).catch((err) => this.handlePersistFailure(err))
   },
 
+  cyclePageSize() {
+    const options = store.PAGE_SIZE_OPTIONS || [store.DEFAULT_PAGE_SIZE]
+    const index = options.indexOf(Number(this.pageSize))
+    const value = options[(index + 1) % options.length]
+    this.pageSize = value
+    this.persist({ pageSize: value }).catch((err) => this.handlePersistFailure(err))
+  },
+
   openAccount() {
     nav.navigate(this, ROUTE.login, null, this.$t('common.openFailed'))
   },
@@ -187,10 +202,7 @@ export default {
   },
 
   openAbout() {
-    prompt.showToast({
-      message: 'Vela Nextcloud Talk ' + this.version,
-      duration: 2000
-    })
+    nav.navigate(this, ROUTE.about, null, this.$t('common.openFailed'))
   },
 
   confirmClear() {
@@ -207,16 +219,23 @@ export default {
       api.configure({})
       prompt.showToast({ message: this.$t('settings.cleared'), duration: 1500 })
       // Back to the "no account" state, which starts at the setup page.
-      router.replace({ uri: ROUTE.setup })
+      nav.reset(ROUTE.setup)
     }).catch((err) => {
       console.log('clear data failed: ' + ((err && err.message) || err))
       prompt.showToast({ message: this.$t('settings.clearFailed'), duration: 2000 })
     })
   },
 
+  onBackPress() {
+    if (this.clearArmed) {
+      this.clearArmed = false
+      return true
+    }
+    this.goBack()
+    return true
+  },
+
   goBack() {
-    // Installed by index's replace fallback rather than a push → back() is a
-    // no-op, so fall through to the conversation list.
     nav.leave(ROUTE.home)
   }
 }
@@ -225,14 +244,23 @@ export default {
 <style>
 @import "../../common/styles/theme.css";
 
+/* The bar starts at y=70 on the round shape, like chat/message: at y=0 the
+ * 82%-wide bar's back button sits outside the circle's visible chord and Watch
+ * S3 cannot hit it. */
+.bar {
+  width: 70%;
+  margin-top: 70px;
+  margin-bottom: 6px;
+}
+
 /* Fixed pixel height, never `flex: 1`: a flex-resolved height makes this
  * firmware fit the content into the viewport instead of letting it overflow, so
  * the list cannot scroll and every row is compressed (see pages/chat and the
  * HyperBilibili global.less this theme came from).
- * 480 - 72 (bar) = 408; the RECT block overrides for the 640 screen. */
+ * 480 - (70 + 72 + 6 bar) = 332; the RECT block overrides for the 640 screen. */
 .scroll {
   width: 480px;
-  height: 408px;
+  height: 332px;
   flex-direction: column;
   align-items: center;
 }
@@ -302,14 +330,19 @@ export default {
   width: 480px;
   height: 640px;
 }
+.bar {
+  width: 86%;
+  margin-top: 10px;
+  margin-bottom: 6px;
+}
 .row {
   width: 413px;
   height: 80px;
   margin-top: 6px;
 }
-/* 640 - 72 (bar) */
+/* 640 - (10 + 72 + 6 bar) = 552 */
 .scroll {
-  height: 568px;
+  height: 552px;
 }
 /* endif */
 </style>

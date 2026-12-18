@@ -101,6 +101,8 @@
     "emoji": "表情",
     "keyboard": "键盘",
     "unread": "未读",
+    "read": "已读",
+    "unreadStatus": "未读",
     "send": "发送",
     "sending": "发送中",
     "empty": "还没有消息",
@@ -152,6 +154,13 @@
     "title": "消息详情",
     "empty": "没有内容"
   },
+  "about": {
+    "title": "关于",
+    "version": "版本",
+    "builtAt": "编译时间",
+    "commit": "Commit",
+    "unknown": "未知"
+  },
   "settings": {
     "title": "设置",
     "account": "账号",
@@ -161,6 +170,8 @@
     "keyboard": "键盘",
     "clear": "清除本地数据",
     "about": "关于",
+    "pageSize": "每次加载",
+    "pageSizeUnit": "条",
     "saveFailed": "保存失败，请重试",
     "cleared": "已清除",
     "clearFailed": "清除失败，请重试",

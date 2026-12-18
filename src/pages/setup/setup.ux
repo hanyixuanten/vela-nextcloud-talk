@@ -264,7 +264,7 @@ export default {
         this.reply(link, { ok: true, requestId, message: this.$t('setup.saved'), displayName: label }, () => {
           this.exitTimer = setTimeout(() => {
             this.exitTimer = null
-            if (this.link === link) router.replace({ uri: ROUTE.home })
+            if (this.link === link) nav.reset(ROUTE.home)
           }, 1600)
         })
       })
@@ -307,6 +307,11 @@ export default {
     } catch (_) {
       failed(null, 'send')
     }
+  },
+
+  onBackPress() {
+    this.goBack()
+    return true
   },
 
   goBack() {

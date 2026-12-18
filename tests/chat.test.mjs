@@ -10,7 +10,7 @@ import { setImmediate } from 'node:timers/promises'
 import fmt from './.build/format.mjs'
 import { labelKeyOf, renderText } from './.build/emoji.mjs'
 import {
-  splitRows, countRows, clipDisplay, trimLastChar, scaleName, FONT_METRICS, FONT_SCALES
+  splitRows, countRows, tailRows, clipDisplay, trimLastChar, scaleName, FONT_METRICS, FONT_SCALES
 } from './.build/textlayout.mjs'
 
 const script = readFileSync(new URL('../src/pages/chat/chat.ux', import.meta.url), 'utf8')
@@ -23,6 +23,7 @@ const requests = []
 const read = []
 const sends = []
 const toasts = []
+const shared = {}
 const navigations = []
 let sendFailure = false
 // The id the fake server gives the next sent message; 0 keeps the historical
@@ -46,6 +47,7 @@ const ctx = {
   renderText,
   splitRows,
   countRows,
+  tailRows,
   clipDisplay,
   trimLastChar,
   scaleName,
@@ -57,11 +59,21 @@ const ctx = {
   state: {},
   // No $app in this sandbox, so sharedOf() falls back to the page-local cache,
   // exactly as it does on a firmware without $def.
-  sharedOf: (vm, fallback) => fallback,
-  nav: { leave() {}, navigate(vm, uri, params) { navigations.push({ uri, params }) } },
+  sharedOf: () => shared,
+  nav: {
+    leave(target, params, onFail, failMessage) {
+      if (typeof params === 'function') { onFail = params; params = null }
+      navigations.push({ type: 'leave', target, params, failMessage })
+    },
+    navigate(vm, uri, params, failMessage, onFail) { navigations.push({ uri, params }) },
+    reset() {}
+  },
   ROUTE: { home: 'pages/index', chat: 'pages/chat', message: 'pages/message' },
   prompt: { showToast: ({ message }) => toasts.push(message) },
-  store: { load: async () => ({ user: 'alice' }) },
+  store: {
+    load: async () => ({ user: 'alice' }),
+    normalizePageSize: (value) => ([8, 12, 16, 24].indexOf(Number(value)) >= 0 ? Number(value) : 12)
+  },
   api: {
     REQUEST_TIMEOUT_MS: 20000,
     configure() {},
@@ -107,9 +119,11 @@ const page = Object.assign(ctx.page, ctx.page.private, {
     : undefined)
 })
 const current = () => Array.from(page.messages, (row) => row.id)
-const respond = (list, lastGiven = 0, notModified = false) => requests.at(-1).resolve({
-  messages: list.map(message), lastGiven, notModified
-})
+const respond = (list, lastGiven = 0, notModified = false, lastCommonRead) => {
+  const result = { messages: list.map((item) => (item && typeof item === 'object' ? item : message(item))), lastGiven, notModified }
+  if (lastCommonRead !== undefined) result.lastCommonRead = lastCommonRead
+  return requests.at(-1).resolve(result)
+}
 const pollTimers = () => [...timers.entries()].filter(([, timer]) => timer.delay !== SCROLL_RETRY_MS)
 // Deferred scroll attempts, which the page chains after every jump.
 const scrollTimers = () => [...timers.entries()].filter(([, timer]) => timer.delay === SCROLL_RETRY_MS)
@@ -449,3 +463,135 @@ await readClear
 assert.equal(page.unread, 0, 'an accepted read marker clears the header count')
 assert.equal(read.at(-1), 215)
 console.log('  ok   the unread count shows on arrival and drops when the read marker lands')
+
+// ------------------------------------------- configurable page size + preview
+// The configured number of messages per request is also the window floor:
+// asking for 24 must not leave only the old 16-row window on screen.
+page.pageSize = 24
+const bigPage = page.loadInitial()
+assert.equal(requests.at(-1).query.limit, 24, 'the request uses the configured page size')
+respond(ascending(20, 1), 1)
+await bigPage
+assert.equal(page.messages.length, 20, 'the window grows to keep the larger page')
+page.pageSize = 12
+page.onHide()
+page.visible = true
+console.log('  ok   the configured message count drives the request limit and the window')
+
+// -------------------------------------------------------- composer preview
+page.startEdit()
+page.setDraft('第一行信息\n第二行信息\n第三行信息最新内容')
+assert.equal(page.draftRows.length, 2, 'only the last two visual rows are previewed')
+assert.equal(page.draftRows[0].startsWith('…'), true, 'omitted older text is marked at the front')
+assert.equal(page.draftRows[1], '第三行信息最新内容', 'the newest line is visible in full')
+assert.equal(page.draftView, page.draftRows.join('\n'))
+page.setDraft('x'.repeat(100) + 'LATEST')
+assert.equal(page.draftRows.length, 2)
+assert.equal(page.draftRows[1].includes('LATEST'), true, 'the tail of a long wrapped line stays visible')
+assert.equal(page.draftRows[0].startsWith('…'), true)
+page.setDraft('')
+assert.deepEqual(Array.from(page.draftRows), [], 'empty draft shows the placeholder again')
+page.stopEdit()
+console.log('  ok   the composer preview shows the latest two visual rows with a leading ellipsis')
+
+// ------------------------------------------------------- common read status
+const selfMessage = (id, text) => ({
+  id,
+  message: text,
+  timestamp: 1,
+  actorId: 'alice',
+  actorDisplayName: 'Alice',
+  messageType: 'comment',
+  isReplyable: true
+})
+const otherMessage = (id, text) => ({
+  id,
+  message: text,
+  timestamp: 1,
+  actorId: 'bob',
+  actorDisplayName: 'Bob',
+  messageType: 'comment',
+  isReplyable: true
+})
+assert.equal(page.toView(selfMessage(500, 'hidden')).showRead, false, 'no read line before a header proved support')
+page.commonReadKnown = false
+page.commonReadId = 0
+const withReads = page.loadInitial()
+assert.equal(requests.at(-1).query.lastCommonReadId, 0, 'first request opts in with 0')
+respond([selfMessage(230, 'mine new'), otherMessage(229, 'theirs'), selfMessage(228, 'mine old')], 230, false, 228)
+await withReads
+assert.equal(page.commonReadKnown, true, 'a header enables the read line')
+assert.equal(page.commonReadId, 228)
+const ownNew = page.messages.find((row) => row.id === 230)
+const ownOld = page.messages.find((row) => row.id === 228)
+const theirs = page.messages.find((row) => row.id === 229)
+assert.equal(ownNew.showRead, true)
+assert.equal(ownNew.read, false, 'a message past the common read marker is unread')
+assert.equal(ownOld.read, true, 'an own message at/before the marker is read')
+assert.equal(theirs.showRead, false, 'other people messages never get the own-read line')
+const updateReads = page.pollOnce()
+assert.equal(requests.at(-1).query.lastCommonReadId, 228, 'later polls send the last seen common read id')
+respond([], 0, true, 230)
+await updateReads
+assert.equal(page.messages.find((row) => row.id === 230).read, true, 'a newer common-read header advances own rows')
+assert.equal(page.commonReadKnown, true)
+console.log('  ok   common read header marks own messages read/unread and opts in on every request')
+
+// ------------------------------------------------- detail snapshot before push
+page.visible = true
+page.editing = false
+page.messages = [page.toView(selfMessage(300, 'a long message'))]
+page.lastScrollY = 137
+page.openDetail(300)
+assert.equal(shared.chatSnapshot.token, 'tokA')
+assert.equal(shared.chatSnapshot.messages.length, 1)
+assert.equal(shared.chatSnapshot.scrollY, 137)
+const detailNav = navigations.at(-1)
+assert.equal(detailNav.uri, 'pages/message')
+assert.equal(detailNav.params.token, 'tokA')
+assert.equal(!navigations.some((entry) => entry.params && entry.params.token === ''), true)
+console.log('  ok   opening a detail page snapshots the chat window and carries room params')
+
+// A new chat VM restores the shared snapshot when the detail page had to fall
+// back to replace(chat, params): no message request, same rows, same offset.
+const restoreTimers = new Map()
+const restoreRequests = []
+const restoreScrolls = []
+const restoreShared = { chatSnapshot: shared.chatSnapshot }
+const restoreCtx = Object.assign({}, ctx, {
+  state: {},
+  sharedOf: () => restoreShared,
+  api: {
+    REQUEST_TIMEOUT_MS: 20000,
+    configure() {},
+    getMessages: (token, query) => {
+      restoreRequests.push({ token, query })
+      return Promise.reject(new Error('restore must not reload'))
+    },
+    sendMessage: async () => { throw new Error('unexpected send') },
+    setReaction: async () => { throw new Error('unexpected reaction') },
+    markRead: async () => undefined
+  },
+  setTimeout: (fn, delay) => (restoreTimers.set(++timerId, { fn, delay }), timerId),
+  clearTimeout: (id) => restoreTimers.delete(id)
+})
+const restoredPage = runInNewContext(script, restoreCtx)
+const page2 = Object.assign(restoredPage, restoredPage.private, {
+  token: 'tokA',
+  name: 'Room',
+  $t: (key) => STRINGS[key] || key,
+  $element: (id) => (id === 'chat-scroll' ? { scrollTo: ({ top }) => restoreScrolls.push(top) } : undefined)
+})
+shared.chatSnapshot = null
+page2.onInit()
+page2.onShow()
+await setImmediate()
+await setImmediate()
+assert.equal(restoreRequests.length, 0, 'a restored chat does not call getMessages')
+assert.deepEqual(Array.from(page2.messages, (row) => row.id), [300])
+assert.equal(page2.olderCursor, 230, 'history cursor is restored')
+assert.equal(page2.browsingHistory, false)
+assert.ok(restoreScrolls.includes(137), 'the saved scroll offset is reapplied')
+assert.equal(restoreShared.chatSnapshot, null, 'the snapshot is consumed once')
+assert.equal(Array.from(restoreTimers.values()).some((timer) => timer.delay === 15000), true, 'polling resumes')
+console.log('  ok   a replace-fallback chat restores the snapshot rows and scroll offset without reloading')

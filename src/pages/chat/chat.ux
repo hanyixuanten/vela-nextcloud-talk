@@ -20,7 +20,7 @@
         <text class="t-caption offline-mark" if="{{error}}">{{ $t('chat.offline') }}</text>
       </div>
 
-      <scroll id="chat-scroll" class="scroll" scroll-y="{{true}}">
+      <scroll id="chat-scroll" class="scroll" scroll-y="{{true}}" @scroll="onChatScroll">
         <div class="list">
           <!-- Oldest first: the newest message is the one nearest the input
                bar, which is where a thumb looks first (1.0.15). So the older
@@ -76,6 +76,10 @@
                  emoji picker, so a reaction can be changed without finding the
                  long-press first. -->
             <text class="reaction-summary" if="{{!!$item.reactionSummary}}" @click="reactTo($item.id)">{{ $item.reactionSummary }}</text>
+            <!-- Common read state of others, shown only on own messages once
+                 the server has proved it exposes chat-read-status. A direct
+                 single-line text child, like every other line in the bubble. -->
+            <text class="msg-read" if="{{ $item.showRead }}">{{ $item.read ? $t('chat.read') : $t('chat.unreadStatus') }}</text>
           </div>
         </div>
       </scroll>
@@ -122,7 +126,9 @@
             <text class="reply-label">×</text>
           </div>
         </div>
-        <text class="editor-text" @click="stopEdit">{{ draftView || $t('chat.placeholder') }}</text>
+        <text class="editor-row" if="{{ !draftRows.length }}" @click="stopEdit">{{ $t('chat.placeholder') }}</text>
+        <text class="editor-row" if="{{ draftRows[0] }}" @click="stopEdit">{{ draftRows[0] }}</text>
+        <text class="editor-row" if="{{ draftRows[1] }}" @click="stopEdit">{{ draftRows[1] }}</text>
       </div>
       <div class="editor-actions">
         <div class="pill editor-cancel" @click="stopEdit">
@@ -201,6 +207,7 @@ import {
   FONT_METRICS,
   splitRows,
   countRows,
+  tailRows,
   clipDisplay,
   trimLastChar
 } from '../../common/scripts/textlayout'
@@ -215,12 +222,15 @@ const PREVIEW_ROWS = 4
 // app will hold: a 50 000 character paste must not become 1 000 row strings in
 // RAM on a watch.
 const MESSAGE_LIMIT = 2000
-const DRAFT_VIEW_LIMIT = 60
+const DRAFT_TAIL_CHARS = 160
+const DRAFT_ROW_WIDTH = 298
+const DRAFT_FONT_SIZE = 20
+const DRAFT_ROWS = 2
 const REPLY_VIEW_LIMIT = 48
 // How much of the quoted original fits in the quote box inside a bubble.
 const QUOTE_TEXT_LIMIT = 40
 const QUOTE_AUTHOR_LIMIT = 24
-const PAGE_SIZE = 12
+const DEFAULT_PAGE_SIZE = 12
 // Messages kept in the list. 16 is a bit over two screens on the round shape and
 // 8 on the rect one, and it is the real memory bound: every row is a text node
 // plus a view object, and the watchdog complained at 24 with six rows each.
@@ -314,6 +324,7 @@ export default {
     messages: [],
     draft: '',
     draftView: '',
+    draftRows: [],
     replyId: 0,
     replySummary: '',
     actionId: 0,
@@ -337,6 +348,9 @@ export default {
     fontScale: 'normal',
     fontSize: FONT_METRICS.normal.size,
     keyboardType: 'QWERTY',
+    pageSize: DEFAULT_PAGE_SIZE,
+    commonReadId: 0,
+    commonReadKnown: false,
     // Who "mine" means. In account mode that is the Nextcloud user id; in
     // public mode there is no user at all — the guest actor id (sha1 of the
     // Talk session) and, as a fallback, the display name we joined with.
@@ -359,6 +373,8 @@ export default {
     // card is the fallback for an entry that did not.
     const card = state.activeRoom && state.activeRoom.token === this.token ? state.activeRoom : {}
     this.unread = Math.max(0, Number(pending.unread || card.unread || 0) || 0)
+    this.commonReadId = Math.max(0, Number(pending.lastCommonRead || card.lastCommonRead || 0) || 0)
+    this.commonReadKnown = false
     this.pollInterval = 15000
     this.timer = null
     this.myUser = ''
@@ -370,17 +386,47 @@ export default {
     this.receiveStartedAt = 0
     this.scrollTimer = null
     this.pendingScroll = false
+    this.scrollTarget = SCROLL_BOTTOM
+    this.lastScrollY = 0
+    this.restoredFromDetail = false
+    this.pendingRestoreScroll = 0
+    this.leaving = false
+
+    // A detail page can fall back to replace(chat) when router.back() is
+    // dropped. In that case the old chat VM is gone and the shared snapshot is
+    // the only way to return to the same rows and scroll offset without a
+    // fresh latest-page load.
+    const snapshot = shared && shared.chatSnapshot && shared.chatSnapshot.token === this.token
+      ? shared.chatSnapshot
+      : null
+    if (snapshot) {
+      shared.chatSnapshot = null
+      this.messages = Array.isArray(snapshot.messages) ? snapshot.messages.slice() : []
+      this.olderCursor = Number(snapshot.olderCursor) || 0
+      this.forwardCursor = Number(snapshot.forwardCursor) || 0
+      this.browsingHistory = Boolean(snapshot.browsingHistory)
+      this.initialised = Boolean(snapshot.initialised)
+      this.replyId = Number(snapshot.replyId) || 0
+      this.replySummary = String(snapshot.replySummary || '')
+      this.unread = Math.max(0, Number(snapshot.unread) || 0)
+      this.pendingRestoreScroll = Math.max(0, Number(snapshot.scrollY) || 0)
+      this.lastScrollY = this.pendingRestoreScroll
+      if (snapshot.draft) this.setDraft(snapshot.draft)
+      this.restoredFromDetail = true
+    }
 
     this.settingsReady = store.load().then((settings) => {
       state.settings = settings
       api.configure(settings)
       this.applyIdentity(settings)
       this.keyboardType = settings.keyboardType || 'QWERTY'
+      this.pageSize = store.normalizePageSize(settings.pageSize)
     })
   },
 
   onShow() {
     this.visible = true
+    this.leaving = false
     // A page that is being (re-)entered is not mid-edit: the keyboard belongs to
     // the foreground session that opened it, so returning from the detail page
     // or from the background must not leave it on screen.
@@ -392,6 +438,10 @@ export default {
       // at offset 0 — the oldest row. Put it back where the user left it.
       if (rebuilt && this.initialised && !this.browsingHistory) this.scrollToLatest()
     }
+    const shared = sharedOf(this, state)
+    if (shared && shared.chatSnapshot && shared.chatSnapshot.token === this.token) {
+      shared.chatSnapshot = null
+    }
     this.releaseStaleReceive()
     // First entry already has onInit()'s read in flight; awaiting a second
     // storage read here only put a second round trip between the page appearing
@@ -402,6 +452,16 @@ export default {
       if (!this.visible) return
       if (!this.token) {
         this.error = this.$t('chat.errtoken')
+        return
+      }
+      if (this.restoredFromDetail) {
+        const offset = this.pendingRestoreScroll
+        this.restoredFromDetail = false
+        this.pendingRestoreScroll = 0
+        this.loading = false
+        this.error = ''
+        this.schedulePoll(this.pollInterval)
+        this.scrollToOffset(offset)
         return
       }
       if (this.loading || (!this.initialised && !this.receiving)) this.loadInitial()
@@ -419,6 +479,7 @@ export default {
       api.configure(settings)
       this.applyIdentity(settings)
       this.keyboardType = settings.keyboardType || 'QWERTY'
+      this.pageSize = store.normalizePageSize(settings.pageSize)
     })
     return this.settingsReady
   },
@@ -473,6 +534,29 @@ export default {
     }
   },
 
+  /**
+   * System back / gesture must unwind one layer at a time instead of closing
+   * the whole app: close the keyboard or action sheet first, otherwise return
+   * to the conversation list. Returning true tells Vela the page consumed it.
+   */
+  onBackPress() {
+    if (this.sending) return true
+    if (this.editing) {
+      this.stopEdit()
+      return true
+    }
+    if (this.actionId > 0) {
+      this.closeActions()
+      return true
+    }
+    if (this.replyId > 0) {
+      this.clearReply()
+      return true
+    }
+    this.goBack()
+    return true
+  },
+
   onHide() {
     this.visible = false
     this.receiveGeneration += 1
@@ -508,7 +592,12 @@ export default {
     this.messages = []
     this.draft = ''
     this.draftView = ''
+    this.draftRows = []
     this.replySummary = ''
+    const shared = sharedOf(this, state)
+    if (shared && shared.chatSnapshot && shared.chatSnapshot.token === this.token) {
+      shared.chatSnapshot = null
+    }
     if (this.scrollTimer) {
       clearTimeout(this.scrollTimer)
       this.scrollTimer = null
@@ -584,10 +673,16 @@ export default {
 
     return api.getMessages(this.token, {
       lastKnownMessageId: cursor,
-      limit: PAGE_SIZE,
-      lookIntoFuture: forward
+      limit: this.pageSize,
+      lookIntoFuture: forward,
+      // Sending 0 on the first request is deliberate: Talk only includes
+      // X-Chat-Last-Common-Read when the client opted in with this parameter.
+      lastCommonReadId: this.commonReadKnown ? this.commonReadId : 0
     }).then((result) => {
       if (!this.visible || generation !== this.receiveGeneration) return
+      if (result.lastCommonRead !== undefined && result.lastCommonRead !== null) {
+        this.applyCommonRead(result.lastCommonRead)
+      }
       const snapshots = Object.create(null)
       let rawFirst = 0
       let rawLast = 0
@@ -697,12 +792,13 @@ export default {
    */
   mergeViews(views, keepOldest) {
     if (!views.length) return false
+    const windowSize = Math.max(WINDOW_SIZE, Number(this.pageSize) || DEFAULT_PAGE_SIZE)
     const all = views.concat(this.messages)
     all.sort((a, b) => a.id - b.id)
     const unique = all.filter((view, i) => i === 0 || all[i - 1].id !== view.id)
-    this.messages = keepOldest ? unique.slice(0, WINDOW_SIZE) : unique.slice(-WINDOW_SIZE)
+    this.messages = keepOldest ? unique.slice(0, windowSize) : unique.slice(-windowSize)
     if (this.actionId && !this.messages.some((row) => row.id === this.actionId)) this.closeActions()
-    return unique.length > WINDOW_SIZE
+    return unique.length > windowSize
   },
 
   /* ------------------------------------------------------------------ */
@@ -731,14 +827,21 @@ export default {
    * deferred ones, each re-resolving the element.
    */
   scrollToLatest() {
+    this.scrollToOffset(SCROLL_BOTTOM)
+  },
+
+  /** Scroll to a saved offset (used when a replace-fallback rebuilds the page). */
+  scrollToOffset(top) {
+    const target = Math.max(0, Number(top) || 0)
     this.cancelScroll()
     this.pendingScroll = true
+    this.scrollTarget = target
     this.scrollAttempt = 0
-    this.jumpToBottom()
+    this.jumpTo(target)
     const retry = () => {
       this.scrollTimer = null
       if (!this.pendingScroll) return
-      this.jumpToBottom()
+      this.jumpTo(this.scrollTarget)
       this.scrollAttempt += 1
       if (this.scrollAttempt < SCROLL_ATTEMPTS) {
         this.scrollTimer = setTimeout(retry, SCROLL_RETRY_MS)
@@ -746,21 +849,30 @@ export default {
         this.pendingScroll = false
       }
     }
-    // The deferred first retry also covers the content box still having the old
+    // The deferred retries also cover the content box still having the old
     // height on the first paint (HyperBilibili defers its ScrollToEnd for the
     // same reason — src/pages/message/dmpage, ScrollToEnd + 500ms).
     this.scrollTimer = setTimeout(retry, SCROLL_RETRY_MS)
   },
 
   /** One jump, against whatever node exists right now. */
-  jumpToBottom() {
+  jumpTo(top) {
     const scroll = this.$element && this.$element('chat-scroll')
     if (!scroll || typeof scroll.scrollTo !== 'function') return
     try {
-      scroll.scrollTo({ top: SCROLL_BOTTOM })
+      scroll.scrollTo({ top: top })
     } catch (err) {
       console.log('chat: scrollTo failed: ' + ((err && err.message) || err))
     }
+  },
+
+  /** Track the visible offset so a replace-fallback can return to it. */
+  onChatScroll(evt) {
+    const detail = evt && evt.detail ? evt.detail : evt
+    if (!detail) return
+    const raw = detail.scrollY !== undefined ? detail.scrollY : detail.scrollTop
+    const value = Number(raw)
+    if (Number.isFinite(value) && value >= 0) this.lastScrollY = value
   },
 
   scrollToTop() {
@@ -825,8 +937,31 @@ export default {
       reactable,
       reactionSelf: self,
       reactionMask: reactable ? reactionMask(message) : 0,
-      reactionSummary: reactable ? this.reactionLine(message.reactions, self) : ''
+      reactionSummary: reactable ? this.reactionLine(message.reactions, self) : '',
+      read: mine && this.commonReadKnown && Number(message.id) <= this.commonReadId,
+      showRead: mine && this.commonReadKnown
     }
+  },
+
+  /**
+   * Common-read snapshot from Talk (X-Chat-Last-Common-Read). It advances the
+   * read state of own messages; the header can be absent when the server lacks
+   * chat-read-status or the user's read privacy is private, in which case no
+   * read line is shown rather than every own message claiming "未读".
+   */
+  applyCommonRead(id) {
+    const next = Math.max(0, Number(id) || 0)
+    const first = !this.commonReadKnown
+    this.commonReadKnown = true
+    const advanced = next > this.commonReadId
+    if (advanced) this.commonReadId = next
+    if (!first && !advanced) return
+    this.messages = this.messages.map((row) => {
+      if (!row.mine) return row
+      const read = row.id <= this.commonReadId
+      if (row.showRead === true && row.read === read) return row
+      return Object.assign({}, row, { read: read, showRead: true })
+    })
   },
 
   /**
@@ -875,10 +1010,48 @@ export default {
     if (!this.visible || this.sending || this.editing || this.reacting) return
     const row = this.messages.find((message) => message.id === id)
     if (!row) return
-    const detail = { text: row.text, meta: row.meta, scale: this.fontScale }
+    const detail = {
+      text: row.text,
+      meta: row.meta,
+      scale: this.fontScale,
+      // Fallback params for the detail page's nav.leave(chat, params) when
+      // router.back() is dropped and chat has to be rebuilt by replace().
+      token: this.token,
+      name: this.title
+    }
     const shared = sharedOf(this, state)
-    if (shared && shared !== state) shared.pendingDetail = detail
-    nav.navigate(this, ROUTE.message, detail, this.$t('common.openFailed'))
+    if (shared && shared !== state) {
+      shared.pendingDetail = detail
+      shared.chatSnapshot = {
+        token: this.token,
+        name: this.title,
+        messages: this.messages.slice(),
+        olderCursor: this.olderCursor,
+        forwardCursor: this.forwardCursor,
+        browsingHistory: this.browsingHistory,
+        initialised: this.initialised,
+        replyId: this.replyId,
+        replySummary: this.replySummary,
+        draft: this.draft,
+        unread: this.unread,
+        scrollY: this.lastScrollY
+      }
+    }
+    nav.navigate(
+      this,
+      ROUTE.message,
+      detail,
+      this.$t('common.openFailed'),
+      () => {
+        // A dropped push may still have fired onHide; a visible page must not
+        // stay hidden. Nothing was destroyed because navigation never replaces.
+        const handle = sharedOf(this, state)
+        if (handle && handle.chatSnapshot) handle.chatSnapshot = null
+        this.visible = true
+        this.leftPage = false
+        this.schedulePoll(this.pollInterval)
+      }
+    )
   },
 
   /* ------------------------------------------------------------------ */
@@ -1030,10 +1203,18 @@ export default {
 
   setDraft(value) {
     this.draft = value
-    const tail = value.length > DRAFT_VIEW_LIMIT ? '…' + value.slice(value.length - DRAFT_VIEW_LIMIT) : value
-    // The draft itself keeps the codepoints (that is what gets sent); only the
-    // preview needs names, because the watch font would draw boxes there too.
-    this.draftView = renderText(tail, (key) => this.$t(key))
+    // The draft keeps the raw codepoints (that is what gets sent); only the
+    // preview names emoji before measuring. Slice by code point from the end,
+    // then let tailRows return the LAST two visual rows — the old single
+    // `text lines: 2` showed the start of a 60-char window with an ellipsis at
+    // the end, hiding what the user had just typed.
+    const chars = Array.from(String(value || ''))
+    const tail = chars.length > DRAFT_TAIL_CHARS
+      ? chars.slice(-DRAFT_TAIL_CHARS).join('')
+      : String(value || '')
+    const rendered = renderText(tail, (key) => this.$t(key))
+    this.draftRows = tailRows(rendered, DRAFT_FONT_SIZE, DRAFT_ROW_WIDTH, DRAFT_ROWS)
+    this.draftView = this.draftRows.join('\n')
   },
 
   onKeyComplete(evt) {
@@ -1096,6 +1277,8 @@ export default {
   },
 
   goBack() {
+    if (this.leaving) return
+    this.leaving = true
     // Pause, but do not declare the page hidden yet. onHide() sets `visible`
     // false, and when the transition is then dropped the page stays on screen
     // while refusing every later read — a dead page with a dead button. The
@@ -1105,9 +1288,14 @@ export default {
     this.receiving = false
     this.loading = false
     this.closeActions()
+    const shared = sharedOf(this, state)
+    if (shared && shared.chatSnapshot && shared.chatSnapshot.token === this.token) {
+      shared.chatSnapshot = null
+    }
     // This page may have been installed with replace() rather than push() (see
-    // common/scripts/nav.js), so back() alone is not enough.
-    nav.leave(ROUTE.home, () => {
+    // common/scripts/nav.js), so back() is verified and replace is the fallback.
+    nav.leave(ROUTE.home, null, () => {
+      this.leaving = false
       this.visible = true
       prompt.showToast({ message: this.$t('chat.backfailed'), duration: 2000 })
       this.schedulePoll(this.pollInterval)
@@ -1342,6 +1530,21 @@ export default {
   text-overflow: ellipsis;
 }
 
+/* Common-read state of the user's own message. Direct single-line child of the
+ * bubble, same definite shape as every other line that renders here. */
+.msg-read {
+  width: 362px;
+  margin-left: 16px;
+  margin-right: 16px;
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #56232f;
+  text-align: right;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
 .reaction-label {
   font-size: 26px;
   color: #ffffff;
@@ -1404,7 +1607,8 @@ export default {
 }
 
 .editor {
-  height: 150px;
+  /* 3px are left above the 321px keyboard (starts at y=159 on the circle). */
+  height: 156px;
   width: 100%;
   flex-direction: column;
   align-items: center;
@@ -1427,14 +1631,17 @@ export default {
   text-overflow: ellipsis;
 }
 
-.editor-text {
-  width: 78%;
-  margin-top: 8px;
-  font-size: 26px;
+/* Two explicit single-line rows from tailRows(): the old single `text
+ * lines: 2` showed the beginning of a fixed 60-char window and clipped the
+ * newest text at the end, which is exactly what a compose preview must show. */
+.editor-row {
+  width: 298px;
+  margin-top: 2px;
+  font-size: 20px;
   font-weight: 500;
   color: #ffffff;
   text-align: center;
-  lines: 2;
+  lines: 1;
   text-overflow: ellipsis;
 }
 
@@ -1459,8 +1666,8 @@ export default {
 
 .reply-preview {
   width: 200px;
-  height: 38px;
-  border-radius: 19px;
+  height: 34px;
+  border-radius: 17px;
   background-color: #1f1f1f;
 }
 
@@ -1481,7 +1688,7 @@ export default {
 
 .editor-actions {
   width: 78%;
-  margin-top: 14px;
+  margin-top: 6px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
@@ -1555,9 +1762,6 @@ export default {
   width: 50%;
   margin-bottom: 40px;
 }
-.editor-text {
-  width: 62%;
-}
 .editor-name {
   width: 62%;
 }
@@ -1600,6 +1804,9 @@ export default {
 .reaction-summary {
   width: 381px;
 }
+.msg-read {
+  width: 381px;
+}
 /* 413 - 16 - 16 for the bubble texts, the quote lines included. */
 .quote-meta {
   width: 381px;
@@ -1630,11 +1837,11 @@ export default {
 .editor {
   height: 246px;
 }
-.editor-name, .editor-text {
+.editor-name {
   width: 86%;
 }
-.editor-text {
-  lines: 3;
+.editor-row {
+  width: 413px;
 }
 .editor-actions {
   width: 86%;

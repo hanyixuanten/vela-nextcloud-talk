@@ -25,6 +25,7 @@ const pages = {
   settings: read('../src/pages/settings/settings.ux'),
   login: read('../src/pages/login/login.ux'),
   message: read('../src/pages/message/message.ux'),
+  about: read('../src/pages/about/about.ux'),
   setup: read('../src/pages/setup/setup.ux'),
   offline: read('../src/pages/offline/offline.ux')
 }
@@ -153,11 +154,26 @@ test('scroll content and the cards inside it are design pixels', () => {
     assert.equal(size(index.base, index.rect, [selector, 'width']), 219, `rect ${selector}`)
   }
   assertPixelWidth(pages.settings, '.row', 'settings')
-  // Settings hides 9 rows under a 480px screen: it needs the same fixed-height
-  // scroll as the other two lists, or the rows get squeezed instead of scrolling.
+  // Settings keeps the same bar placement as chat/message. At y=0 the theme's
+  // 82%-wide bar put its back button outside the round screen's chord on Watch
+  // S3, so the round bar must start at y=70 and leave room for itself.
   const sSettings = shapes(pages.settings.split('<style>')[1].split('</style>')[0])
-  assert.equal(size(sSettings.base, sSettings.circle, ['.scroll', 'height']), 480 - size(theme, ['.bar', 'height']))
-  assert.equal(size(sSettings.base, sSettings.rect, ['.scroll', 'height']), 640 - size(theme, ['.bar', 'height']))
+  const barHeight = size(theme, ['.bar', 'height'])
+  const settingsBar = (shapeStyle) =>
+    barHeight + size(sSettings.base, shapeStyle, ['.bar', 'margin-top']) + size(sSettings.base, shapeStyle, ['.bar', 'margin-bottom'])
+  assert.equal(barHeight, 72)
+  assert.equal(size(sSettings.base, sSettings.circle, ['.bar', 'margin-top']), 70)
+  assert.equal(size(sSettings.base, sSettings.rect, ['.bar', 'margin-top']), 10)
+  assert.ok(
+    blocks(sSettings.base, '.bar').some((block) => /width:\s*70%/.test(block) && /margin-top:\s*70px/.test(block)),
+    'circle settings bar must be 70% wide and start at y=70'
+  )
+  assert.ok(
+    blocks(sSettings.rect, '.bar').some((block) => /width:\s*86%/.test(block) && /margin-top:\s*10px/.test(block)),
+    'rect settings bar must be 86% wide and start at y=10'
+  )
+  assert.equal(size(sSettings.base, sSettings.circle, ['.scroll', 'height']), 480 - settingsBar(sSettings.circle))
+  assert.equal(size(sSettings.base, sSettings.rect, ['.scroll', 'height']), 640 - settingsBar(sSettings.rect))
 })
 
 test('boolean component props are bound, never passed as strings', () => {
@@ -216,7 +232,7 @@ test('the chat bubbles wrap: a body of single-line row slots, no height, no nest
     ['rect', rect, 413]
   ]) {
     assert.equal(size(base, shapeStyle, ['.msg', 'width']), bubble, `${shape}: bubble width moved`)
-    for (const selector of ['.msg-meta', '.msg-row-small', '.msg-row-normal', '.msg-row-large', '.msg-more', '.reaction-summary']) {
+    for (const selector of ['.msg-meta', '.msg-row-small', '.msg-row-normal', '.msg-row-large', '.msg-more', '.reaction-summary', '.msg-read']) {
       const width = size(base, shapeStyle, [selector, 'width'])
       assert.equal(width, bubble - 32, `${shape}: ${selector} must be ${bubble - 32}px, got ${width}`)
     }
@@ -228,7 +244,7 @@ test('the chat bubbles wrap: a body of single-line row slots, no height, no nest
   }
   // Every text in a bubble is a single line with an explicit height; the
   // multi-line default is what produced the zero-height body.
-  for (const selector of ['.msg-meta', '.msg-row-small', '.msg-row-normal', '.msg-row-large', '.msg-more', '.reaction-summary']) {
+  for (const selector of ['.msg-meta', '.msg-row-small', '.msg-row-normal', '.msg-row-large', '.msg-more', '.reaction-summary', '.msg-read']) {
     for (const block of blocks(base, selector)) {
       assert.match(block, /lines:\s*1;/, `${selector} must be a single-line text`)
     }
@@ -398,6 +414,44 @@ test('the login actions sit above a gap as tall as the keyboard', () => {
 
 test('the pixel sizes above assume the 480 design width', () => {
   assert.equal(manifest.config.designWidth, 480)
+})
+
+test('the chat composer previews the latest two visual rows explicitly', () => {
+  const template = templateOf(pages.chat)
+  assert.doesNotMatch(template, /class="editor-text"/, 'the old single multi-line preview node is gone')
+  assert.match(template, /class="editor-row" if="\{\{ !draftRows\.length \}\}"/, 'empty draft shows the placeholder row')
+  assert.match(template, /class="editor-row" if="\{\{ draftRows\[0\] \}\}"/, 'first tail row')
+  assert.match(template, /class="editor-row" if="\{\{ draftRows\[1\] \}\}"/, 'second tail row')
+  assert.equal((template.match(/class="editor-row"/g) || []).length, 3, 'placeholder + two preview slots')
+  const { base, circle, rect } = shapes(pages.chat.split('<style>')[1].split('</style>')[0])
+  assert.equal(size(base, circle, ['.editor-row', 'width']), 298)
+  assert.equal(size(base, rect, ['.editor-row', 'width']), 413)
+  for (const block of blocks(base, '.editor-row')) {
+    assert.match(block, /font-size:\s*20px/)
+    assert.match(block, /lines:\s*1/)
+    assert.match(block, /text-align:\s*center/)
+  }
+  // 2 x 20px lines + the 18px title + 6px action gap fit above the 321px
+  // keyboard: editor 156px - 58px actions - 6px margin = 92px head budget.
+  assert.equal(size(base, circle, ['.editor', 'height']), 156)
+  assert.ok(size(base, circle, ['.editor', 'height']) < 480 - 321, 'editor ends above the absolute keyboard')
+  assert.equal(size(base, circle, ['.editor-actions', 'margin-top']), 6)
+})
+
+test('the home header folds by removing itself and handing height to the list', () => {
+  const template = templateOf(pages.index)
+  assert.match(template, /<div class="head" if="\{\{!headFolded\}\}">/, 'head must be removed with if, not show')
+  assert.match(template, /class="scroll \{\{ headFolded \? 'scroll-folded' : '' \}\}"/, 'scroll switches to the folded class')
+  assert.match(template, /@scroll="onListScroll"/, 'the list reports its scroll offset')
+  const script = pages.index.split('<script>')[1].split('</script>')[0]
+  assert.match(script, /onListScroll\(evt\) \{[\s\S]*?delta >= 12[\s\S]*?delta <= -12/, 'direction threshold with hysteresis')
+  assert.match(script, /this\.headFolded = false/, 'refresh unfolds the head so status is visible')
+  const { base, circle, rect } = shapes(pages.index.split('<style>')[1].split('</style>')[0])
+  const pill = size(theme, ['.pill-small', 'height'])
+  assert.equal(size(base, circle, ['.scroll-folded', 'height']), 480 - pill - size(base, circle, ['.footer', 'margin-bottom']))
+  assert.equal(size(base, rect, ['.scroll-folded', 'height']), 640 - pill - size(base, rect, ['.footer', 'margin-bottom']))
+  assert.equal(size(base, circle, ['.scroll-folded', 'height']), 380)
+  assert.equal(size(base, rect, ['.scroll-folded', 'height']), 570)
 })
 
 console.log('layout checks passed')

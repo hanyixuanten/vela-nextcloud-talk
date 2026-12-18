@@ -101,6 +101,8 @@
     "emoji": "Emoji",
     "keyboard": "Keys",
     "unread": "unread",
+    "read": "Read",
+    "unreadStatus": "Unread",
     "send": "Send",
     "sending": "Sending",
     "empty": "No messages yet",
@@ -152,6 +154,13 @@
     "title": "Message",
     "empty": "Nothing to show"
   },
+  "about": {
+    "title": "About",
+    "version": "Version",
+    "builtAt": "Built at",
+    "commit": "Commit",
+    "unknown": "Unknown"
+  },
   "settings": {
     "title": "Settings",
     "account": "Account",
@@ -161,6 +170,8 @@
     "keyboard": "Keyboard",
     "clear": "Clear local data",
     "about": "About",
+    "pageSize": "Messages per load",
+    "pageSizeUnit": "msgs",
     "saveFailed": "Could not save settings. Please try again.",
     "cleared": "Cleared",
     "clearFailed": "Could not clear data. Please try again.",

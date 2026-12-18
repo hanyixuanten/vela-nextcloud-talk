@@ -10,6 +10,11 @@ import storage from '@system.storage'
 
 const KEY_SETTINGS = 'nctalk.settings'
 
+export const DEFAULT_PAGE_SIZE = 12
+// White-listed so a hand-edited/corrupt value cannot ask the server for 200
+// messages or make the watch hold an unbounded window.
+export const PAGE_SIZE_OPTIONS = [8, 12, 16, 24]
+
 export const DEFAULT_SETTINGS = {
   // Two ways into the same app:
   //   account — Nextcloud account + app password (HTTP Basic)
@@ -37,7 +42,9 @@ export const DEFAULT_SETTINGS = {
   sessionCookies: '',
 
   // Keyboard: QWERTY | T9 (forwarded to the InputMethod component).
-  keyboardType: 'QWERTY'
+  keyboardType: 'QWERTY',
+  // Messages requested per history/poll read (the chat window follows it).
+  pageSize: DEFAULT_PAGE_SIZE
   // NOTE: `screenType`, `pollInterval` and `fontScale` used to live here. The
   // settings UI rows were removed in 1.0.22: the screen shape is decided at
   // build time, the poll interval is fixed at 15000 ms and the font at
@@ -152,6 +159,11 @@ function parseJson(raw, fallback) {
   }
 }
 
+function normalizePageSize(value) {
+  const size = Number(value)
+  return PAGE_SIZE_OPTIONS.indexOf(size) >= 0 ? size : DEFAULT_PAGE_SIZE
+}
+
 function normalize(settings) {
   const merged = Object.assign({}, DEFAULT_SETTINGS, settings || {})
   // Trailing slashes make URL building messy; keep the base URL canonical.
@@ -159,6 +171,7 @@ function normalize(settings) {
   merged.user = String(merged.user || '').trim()
   merged.appPassword = String(merged.appPassword || '').trim()
   merged.mode = merged.mode === 'public' ? 'public' : 'account'
+  merged.pageSize = normalizePageSize(merged.pageSize)
   // Talk tokens are lowercase by definition ([a-z0-9]{4,30}); a token pasted
   // from a link in upper case would otherwise 404 on every request.
   merged.roomToken = String(merged.roomToken || '').trim().toLowerCase()
@@ -233,6 +246,9 @@ function clearAll() {
 
 export default {
   DEFAULT_SETTINGS,
+  DEFAULT_PAGE_SIZE,
+  PAGE_SIZE_OPTIONS,
+  normalizePageSize,
   hasAccount,
   hasPublicRoom,
   isPublic,

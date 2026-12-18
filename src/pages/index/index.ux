@@ -4,7 +4,7 @@
   <div class="app-page">
     <image class="app-bg" src="/common/images/bg/pink.png"></image>
 
-    <div class="head">
+    <div class="head" if="{{!headFolded}}">
       <!-- In public mode "会话" would be a promise the page cannot keep: a
            guest only ever sees the one room it was configured for. -->
       <text class="t-title">{{ publicMode ? $t('index.publicRoom') : $t('index.title') }}</text>
@@ -16,7 +16,7 @@
       <text class="t-caption" if="{{!statusLine && accountLabel}}">{{ accountLabel }}</text>
     </div>
 
-    <scroll class="scroll" scroll-y="{{true}}">
+    <scroll class="scroll {{ headFolded ? 'scroll-folded' : '' }}" scroll-y="{{true}}" @scroll="onListScroll">
       <div class="list">
         <div class="room" for="{{rooms}}" @click="openRoom($idx)">
           <div class="avatar" style="background-color: {{ $item.color }};">
@@ -83,6 +83,10 @@ export default {
     // only difference is where refresh() gets the row from.
     publicMode: false,
     accountLabel: '',
+    // Scrolling the list upward folds the big title and status line away and
+    // hands their height to the list; scrolling downward (or reaching the top)
+    // brings them back. The threshold lives in onListScroll().
+    headFolded: false,
     // One short line in the header: 正在加载… / 加载失败：… / 跳转失败：…
     // The watch has no console, so anything that goes wrong has to be readable
     // on the screen that caused it.
@@ -90,6 +94,7 @@ export default {
   },
 
   onInit() {
+    this.lastScrollY = 0
     // Token of the fetch in flight. A tap must always be able to start a new
     // one (see refresh()); the token is what keeps a late answer from a
     // superseded request from overwriting a newer list.
@@ -179,6 +184,8 @@ export default {
       return
     }
 
+    // A refresh's outcome is shown in the header, so unfold it first.
+    this.headFolded = false
     const token = ++this.fetchToken
     this.fetchStartedAt = now
     this.loading = true
@@ -215,6 +222,29 @@ export default {
       })
   },
 
+  /**
+   * Fold the index header while scrolling down the list (content moves up),
+   * unfold on the opposite gesture or at the top. A 12px threshold keeps a
+   * finger's micro-jitter from flickering between the two heights.
+   */
+  onListScroll(evt) {
+    const detail = evt && evt.detail ? evt.detail : evt
+    if (!detail) return
+    const raw = detail.scrollY !== undefined ? detail.scrollY : detail.scrollTop
+    const y = Number(raw)
+    if (!Number.isFinite(y) || y < 0) return
+    const prev = Number(this.lastScrollY) || 0
+    if (y <= 1) {
+      this.lastScrollY = y
+      if (this.headFolded) this.headFolded = false
+      return
+    }
+    const delta = y - prev
+    if (!this.headFolded && delta >= 12) this.headFolded = true
+    else if (this.headFolded && delta <= -12) this.headFolded = false
+    this.lastScrollY = y
+  },
+
   clip(text, limit) {
     const value = String(text || '')
     return value.length > limit ? value.slice(0, limit) + '…' : value
@@ -246,6 +276,10 @@ export default {
       preview: preview,
       time: fmt.formatTime(room.lastActivity),
       unread: room.unreadMessages || 0,
+      // Common read marker (Talk chat-read-status). Optional: 0 when the
+      // server does not report it; the chat page only shows state after a
+      // fresh X-Chat-Last-Common-Read header proves it is available.
+      lastCommonRead: Number(room.lastCommonReadMessage || 0) || 0,
       initial: fmt.initials(name),
       color: fmt.colorFor(room.token)
     }
@@ -262,7 +296,12 @@ export default {
     const shared = sharedOf(this, state)
     // `unread` rides along for the chat header (see pages/chat.clearUnread).
     if (shared && shared !== state) {
-      shared.pendingRoom = { token: room.token, name: room.name, unread: room.unread }
+      shared.pendingRoom = {
+        token: room.token,
+        name: room.name,
+        unread: room.unread,
+        lastCommonRead: room.lastCommonRead || 0
+      }
     }
     nav.navigate(
       this,
@@ -453,6 +492,10 @@ export default {
 .scroll {
   height: 268px;
 }
+/* Head folded: 480 - (56 pill + 44 bottom) = 380 */
+.scroll-folded {
+  height: 380px;
+}
 .footer {
   width: 52%;
   margin-bottom: 44px;
@@ -480,6 +523,10 @@ export default {
 /* 640 - 92 head - (56 pill + 14 bottom) = 478 */
 .scroll {
   height: 478px;
+}
+/* Head folded: 640 - (56 pill + 14 bottom) = 570 */
+.scroll-folded {
+  height: 570px;
 }
 .footer {
   width: 86%;

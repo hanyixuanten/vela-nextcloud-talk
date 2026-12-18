@@ -12,9 +12,12 @@ const shared = {
   // is not".
   controlProbe: null,
   serverProbe: null,
-  // Message handed to pages/message when router params do not arrive (the
-  // navigate ladder has a params-less rung). Cleared by the page on read.
-  pendingDetail: null
+  // Message handed to pages/message when router params do not arrive.
+  pendingDetail: null,
+  // Last chat window/scroll offset, kept only while a child page is open so a
+  // replace fallback (when router.back() is dropped) can restore the list
+  // without a fresh load. Cleared by pages/chat on return/destroy.
+  chatSnapshot: null
 }
 
 export default {

@@ -57,6 +57,7 @@ const page = runInNewContext('(function () {\n' + script.trim() + '\n})()', {
       return settings
     }
   },
+  nav: { reset: () => { navigations++ }, leave: () => {}, navigate: () => {} },
   router: { replace: () => { navigations++ } },
   prompt: { showToast: () => { toasts++ } }
 })

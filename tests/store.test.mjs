@@ -149,6 +149,20 @@ test('clearAll reports the same shapes', async () => {
   })
 })
 
+test('pageSize defaults to 12 and only accepts whitelisted sizes', async () => {
+  assert.equal(store.DEFAULT_PAGE_SIZE, 12)
+  assert.equal(store.DEFAULT_SETTINGS.pageSize, 12)
+  assert.deepEqual(Array.from(store.PAGE_SIZE_OPTIONS), [8, 12, 16, 24])
+  assert.equal(store.normalizePageSize(undefined), 12)
+  assert.equal(store.normalizePageSize('16'), 16)
+  assert.equal(store.normalizePageSize(15), 12)
+  assert.equal(store.normalizePageSize(999), 12)
+  assert.equal(store.normalizePageSize('junk'), 12)
+  const saved = await store.save(Object.assign({}, SETTINGS, { pageSize: 24 }))
+  assert.equal(saved.pageSize, 24)
+  assert.equal((await store.save(Object.assign({}, SETTINGS, { pageSize: 100 }))).pageSize, 12)
+})
+
 await run()
 console.log('\n' + passed + ' passed, ' + failed + ' failed')
 process.exit(failed === 0 ? 0 : 1)
