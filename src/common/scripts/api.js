@@ -655,8 +655,8 @@ function joinPublicRoom() {
 
 /**
  * Fetch messages of a conversation.
- * options: { lastKnownMessageId, limit, lookIntoFuture, timeout }
- * Resolves with { messages, lastGiven } in server order.
+ * options: { lastKnownMessageId, lastCommonReadId, limit, lookIntoFuture, timeout }
+ * Resolves with { messages, lastGiven, notModified, lastCommonRead } in server order.
  */
 function getMessages(token, options) {
   const opts = options || {}
@@ -668,14 +668,30 @@ function getMessages(token, options) {
   }
   if (opts.lookIntoFuture && opts.timeout !== undefined) query.timeout = opts.timeout
   if (opts.lastKnownMessageId) query.lastKnownMessageId = opts.lastKnownMessageId
+  if (opts.lastCommonReadId !== undefined && opts.lastCommonReadId !== null) {
+    query.lastCommonReadId = opts.lastCommonReadId
+  }
 
   return request({ path: TALK_V1 + '/chat/' + encodeURIComponent(token), query: query }).then(
     (res) => {
       const messages = Array.isArray(res.data) ? res.data.slice() : []
       const lastGiven = Number(getHeader(res.headers, 'X-Chat-Last-Given')) || 0
-      return { messages: messages, lastGiven: lastGiven, notModified: res.status === 304 }
+      return {
+        messages: messages,
+        lastGiven: lastGiven,
+        notModified: res.status === 304,
+        lastCommonRead: parseCommonRead(getHeader(res.headers, 'X-Chat-Last-Common-Read'))
+      }
     }
   )
+}
+
+function parseCommonRead(raw) {
+  if (raw === undefined || raw === null) return null
+  const text = String(Array.isArray(raw) ? raw[0] : raw).trim()
+  if (!/^\d+$/.test(text)) return null
+  const value = Number(text)
+  return Number.isSafeInteger(value) && value >= 0 ? value : null
 }
 
 /** Send text, optionally replying to a numeric message ID. Resolves with the created message. */

@@ -102,14 +102,16 @@ GET /ocs/v2.php/apps/spreed/api/v4/room?includeStatus=0
 ### 拉取消息
 
 ```
-GET /ocs/v2.php/apps/spreed/api/v1/chat/{token}?lookIntoFuture=0&limit=12&setReadMarker=0&markNotificationsAsRead=0[&lastKnownMessageId=N]
-GET /ocs/v2.php/apps/spreed/api/v1/chat/{token}?lookIntoFuture=1&timeout=0&limit=12&setReadMarker=0&markNotificationsAsRead=0[&lastKnownMessageId=N]
+GET /ocs/v2.php/apps/spreed/api/v1/chat/{token}?lookIntoFuture=0&limit=12&setReadMarker=0&markNotificationsAsRead=0[&lastKnownMessageId=N][&lastCommonReadId=N]
+GET /ocs/v2.php/apps/spreed/api/v1/chat/{token}?lookIntoFuture=1&timeout=0&limit=12&setReadMarker=0&markNotificationsAsRead=0[&lastKnownMessageId=N][&lastCommonReadId=N]
 ```
 
 - 历史方向（`0`）：无游标取最近一页；带游标只取更早的消息。
 - 向前方向（`1`）：查询游标后的消息，客户端短轮询不设置 `timeout`，避免请求长期挂起。
 - `X-Chat-Last-Given` 是当前方向的下一页游标，可能指向被过滤、未出现在响应列表中的记录；无此头时用消息 ID 的最小值（历史）或最大值（向前）。客户端按 ID 倒序展示，不依赖服务器排序。
 - `304` 表示没有该方向的更多消息，不是请求错误。拉取不自动写已读；支持 `chat-keep-notifications` 时也禁止 GET 自动清除提醒。
+- `limit` 默认 12，可由设置 `pageSize` 改为 8/12/16/24（`chat.ux`）。
+- `lastCommonReadId`：客户端传入上次已知的共同已读 ID（首次显式传 0 表示需要该头）。响应头 `X-Chat-Last-Common-Read` 是所有读隐私为 public 的用户共同读到的最大消息 ID；需要服务端具备 `chat-read-status`，且本人读隐私不是 private，否则没有该头。`api.getMessages()` 把它解析成整数，缺失返回 `null`。聊天页据此给自己消息标「已读/未读」；标准 API 没有逐人已读名单。
 - 回应变化可能随向前轮询返回为 `messageType: "system"`、`systemMessage: "reaction"` / `"reaction_revoked"` / `"reaction_deleted"` 的记录。这些记录本身不作为普通消息展示；若带有原消息的 `parent` 快照，可据其 `id` 更新已加载消息的回应字段。推进游标仍以 `X-Chat-Last-Given` 为准，无需开启 `includeLastKnown`。
 
 ### 发送消息

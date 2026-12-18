@@ -100,7 +100,30 @@ await test('forward polling follows cursor and handles empty 304 without timeout
   assert.equal(request.get('timeout'), null)
   assert.equal(request.get('setReadMarker'), '0')
   const empty = await api.getMessages('tokA', { lastKnownMessageId: 11, lookIntoFuture: 1 })
-  assert.deepEqual(empty, { messages: [], lastGiven: 0, notModified: true })
+  assert.deepEqual(empty, { messages: [], lastGiven: 0, notModified: true, lastCommonRead: null })
+})
+
+await test('getMessages sends lastCommonReadId=0 and parses the common read header', async () => {
+  const history = await api.getMessages('tokA', { lastCommonReadId: 0 })
+  assert.equal(new URL(seen.at(-1).url, base).searchParams.get('lastCommonReadId'), '0')
+  assert.equal(history.lastCommonRead, 10)
+  assert.equal(history.notModified, false)
+})
+
+await test('getMessages reports lastCommonRead as null when the header is absent', async () => {
+  const history = await api.getMessages('tokA')
+  assert.equal(new URL(seen.at(-1).url, base).searchParams.get('lastCommonReadId'), null)
+  assert.equal(history.lastCommonRead, null)
+})
+
+await test('getMessages 304 reports lastCommonRead as null and notModified', async () => {
+  const empty = await api.getMessages('tokA', {
+    lastKnownMessageId: 11,
+    lookIntoFuture: 1,
+    lastCommonReadId: 10
+  })
+  assert.equal(new URL(seen.at(-1).url, base).searchParams.get('lastCommonReadId'), '10')
+  assert.deepEqual(empty, { messages: [], lastGiven: 0, notModified: true, lastCommonRead: null })
 })
 
 await test('sendMessage omits undefined replyTo and accepts OCS 201 Created', async () => {

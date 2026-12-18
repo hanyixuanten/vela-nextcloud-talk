@@ -224,7 +224,9 @@ export function start() {
         if (!page.length) {
           res.writeHead(304).end()
         } else {
-          envelope(page.map(withReactions), { 'X-Chat-Last-Given': String(page.at(-1).id) })
+          const headers = { 'X-Chat-Last-Given': String(page.at(-1).id) }
+          if (query.has('lastCommonReadId')) headers['X-Chat-Last-Common-Read'] = '10'
+          envelope(page.map(withReactions), headers)
         }
         return
       }
