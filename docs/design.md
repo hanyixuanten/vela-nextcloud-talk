@@ -543,4 +543,4 @@ Talk 标准 API 没有逐人已读列表，只提供 `X-Chat-Last-Common-Read`�
 
 ### 16.8 版本
 
-本批可见改动对应 `versionName 1.4.0 / versionCode 43`；插件版本不变。
+本批可见改动对应 `versionName 1.4.0 / versionCode 44`（远端已发布 1.3.0 使用 43，安装器要求严格递增）；插件版本不变。
