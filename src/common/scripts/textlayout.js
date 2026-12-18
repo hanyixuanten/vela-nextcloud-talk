@@ -75,11 +75,17 @@ export function glyphCost(ch) {
  * `maxRows` caps the result (the bubble shows a preview); the last kept row
  * ends in an ellipsis. Omit it for the full message page.
  */
-export function splitRows(text, size, maxRows) {
-  const source = String(text == null ? '' : text)
+/** Width of one row in half-latin units at the given pixel width and font size. */
+function rowBudget(size, width) {
   const metrics = Number(size) > 0 ? Number(size) : FONT_METRICS.normal.size
+  const pixels = Number(width) > 0 ? Number(width) : ROW_WIDTH
+  return Math.max(6, Math.floor(pixels / (metrics / 2)))
+}
+
+export function splitRows(text, size, maxRows, width) {
+  const source = String(text == null ? '' : text)
   // One unit is half a latin glyph: a latin char is 1, a CJK glyph 2.
-  const perRow = Math.max(6, Math.floor(ROW_WIDTH / (metrics / 2)))
+  const perRow = rowBudget(size, width)
   const cap = Number(maxRows) > 0 ? Number(maxRows) : 0
   const rows = []
   const paragraphs = source.split('\n')
@@ -119,6 +125,34 @@ export function splitRows(text, size, maxRows) {
     rows[rows.length - 1] = rows[rows.length - 1] + '…'
   }
   return rows
+}
+
+/**
+ * The last `maxRows` visual rows of `text` at `width` design pixels, oldest
+ * first. The chat composer previews the tail of the draft, so the ellipsis
+ * marks omitted *older* content and sits in front of the first returned row.
+ * That row is trimmed from the start so '…' + content still fits its budget.
+ */
+export function tailRows(text, size, width, maxRows = 2) {
+  const source = String(text == null ? '' : text)
+  if (!source) return []
+  const requested = Number(maxRows)
+  const cap = requested >= 1 ? Math.floor(requested) : 2
+  const rows = splitRows(source, size, 0, width)
+  if (rows.length <= cap) return rows
+  const tail = rows.slice(rows.length - cap)
+  const perRow = rowBudget(size, width)
+  const ellipsisCost = glyphCost('…')
+  const chars = Array.from(tail[0])
+  let used = 0
+  for (let i = 0; i < chars.length; i += 1) used += glyphCost(chars[i])
+  let start = 0
+  while (start < chars.length && ellipsisCost + used > perRow) {
+    used -= glyphCost(chars[start])
+    start += 1
+  }
+  tail[0] = '…' + chars.slice(start).join('')
+  return tail
 }
 
 /**
@@ -178,6 +212,7 @@ export default {
   isWideChar,
   glyphCost,
   splitRows,
+  tailRows,
   countRows,
   clipDisplay,
   trimLastChar
