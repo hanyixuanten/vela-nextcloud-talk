@@ -438,20 +438,18 @@ test('the chat composer previews the latest two visual rows explicitly', () => {
   assert.equal(size(base, circle, ['.editor-actions', 'margin-top']), 6)
 })
 
-test('the home header folds by removing itself and handing height to the list', () => {
+test('the home list is back to a plain fixed-height scroll, with no header fold', () => {
   const template = templateOf(pages.index)
-  assert.match(template, /<div class="head" if="\{\{!headFolded\}\}">/, 'head must be removed with if, not show')
-  assert.match(template, /class="scroll \{\{ headFolded \? 'scroll-folded' : '' \}\}"/, 'scroll switches to the folded class')
-  assert.match(template, /@scroll="onListScroll"/, 'the list reports its scroll offset')
+  const style = pages.index.split('<style>')[1].split('</style>')[0]
+  assert.match(template, /<div class="head">/, 'the header is always rendered')
+  assert.match(template, /<scroll class="scroll" scroll-y="\{\{true\}\}">/, 'the list keeps the original scroll block')
+  assert.doesNotMatch(template, /headFolded|scroll-folded|@scroll=/, 'no scroll-driven fold wiring')
   const script = pages.index.split('<script>')[1].split('</script>')[0]
-  assert.match(script, /onListScroll\(evt\) \{[\s\S]*?delta >= 12[\s\S]*?delta <= -12/, 'direction threshold with hysteresis')
-  assert.match(script, /this\.headFolded = false/, 'refresh unfolds the head so status is visible')
+  assert.doesNotMatch(script, /headFolded|onListScroll|lastScrollY/, 'no fold state or scroll handler remains')
+  assert.doesNotMatch(style, /scroll-folded/)
   const { base, circle, rect } = shapes(pages.index.split('<style>')[1].split('</style>')[0])
-  const pill = size(theme, ['.pill-small', 'height'])
-  assert.equal(size(base, circle, ['.scroll-folded', 'height']), 480 - pill - size(base, circle, ['.footer', 'margin-bottom']))
-  assert.equal(size(base, rect, ['.scroll-folded', 'height']), 640 - pill - size(base, rect, ['.footer', 'margin-bottom']))
-  assert.equal(size(base, circle, ['.scroll-folded', 'height']), 380)
-  assert.equal(size(base, rect, ['.scroll-folded', 'height']), 570)
+  assert.equal(size(base, circle, ['.scroll', 'height']), 268)
+  assert.equal(size(base, rect, ['.scroll', 'height']), 478)
 })
 
 console.log('layout checks passed')

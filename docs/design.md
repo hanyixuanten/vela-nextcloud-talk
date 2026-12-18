@@ -120,9 +120,7 @@ pages/login  ──submit──> api.getCurrentUser()
                           └─ fail → 留在本页，显示错误
 
 pages/index  ──tap 会话──> state.activeRoom + shared.pendingRoom → nav.navigate(pages/chat, {token, name})
-                          nav.navigate = 30ms replace(params) → 1300ms replace → 2400ms push
-                                         → 3600ms 仍未离开才 toast + 头部留下路由器快照
-                          （「到没到」比对 router.getState() 快照，不只看页面自己的 onHide）
+                          nav.navigate = 30ms 后只发一次 push(params)，不再重试
 
 pages/chat   onInit  → 取 token：router params → shared.pendingRoom → state.activeRoom
              onShow  → 首次拉最近一页；之后恢复轮询（历史模式除外）
@@ -298,20 +296,15 @@ bubble 372x18 / text 343x0 / row0 343x0 / title 311x36
 
 两条同批发现也记在这里：这块固件不认 `align-self`（日志 `Unknown style - alignSelf`，所以自己发的气泡一直不是靠右的），以及页面被销毁时 VM 已经不再提供页面方法（`onDestroy` 里调 `this.onHide()` 直接抛 `TypeError: not a function`），销毁钩子只能读写状态、不能调方法。
 
-### 跳转：先排除形式与时序，再怀疑目标页
+### 跳转：延后一次，不重试
 
-这块固件上 `router.push` 可能静默不生效，而跳转成功也不一定触发 `onHide`——两者从外面看都是「点了没反应」。`common/scripts/nav.js` 因此按「延后 → 逐级只变一个变量 → 比对 `router.getState()` 快照」的顺序尝试，全部落空才弹 toast：
+这块固件上 `router.push` 可能静默不生效，而跳转成功也不一定触发 `onHide`。`common/scripts/nav.js` 只保留一次延后（30ms）的重定向，不再挂验证或重试定时器：
 
-| 时间 | 做法 | 排除了什么 |
-| --- | --- | --- |
-| +30ms | `replace(uri, params)` | 同拍发送 |
-| +1300ms | `replace(uri)` | 参数 |
-| +2400ms | `push(uri, params)` | 形式 |
-| +3600ms | 仍未离开 → toast，并把路由器前后快照写进列表页头部 | 下一次报告是事实而不是症状 |
+- `navigate()`：一次 `router.push({uri, params})`。同步抛错时 toast + `onFail`，**绝不降级 replace**；异步落空不再检测或重试。
+- `leave()`：`getState().index > 0` 时一次 `back()`，否则一次 `replace(target, params)`（`params` 是重建目标页的兜底参数）。
+- `reset()`：`router.clear()` 后一次 `replace()`。
 
-「到没到」以 `router.getState()` 的 `index` / `path` / `name` 为准，页面自己的 `$visible` 只作补充。房间信息同时走 router params（`pages/chat` 的 `protected`）与 `$app.$def.shared.pendingRoom`，所以不带 params 的那一级仍能打开会话；`onInit` 读完立刻清空，避免串房。被 `replace` 打开的页面在栈底，`router.back()` 无处可去，所以返回统一走 `nav.leave(ROUTE.home)`。
-
-`nav.leave` 同样不相信任何一次跳转：`getState().index > 0` 时先 `back()`，700ms 后拿路由快照验证，没离开才用延后 30ms 的 `replace(home)` 兜底，仍没离开就回调页面恢复自己暂停的东西。1.0.7 的朴素版本（`index > 0 → back()`，无验证）让会话页的「返回」变成静默空操作——栈深报的是真，`back()` 却被丢弃，没有下一级可兜底；`pages/chat` 的 `goBack()` 也因此不再先调 `onHide()`：把 `visible` 置 false 再跳失败，留下的是一屏亮着却拒绝一切读取的死页面。
+早期的重试阶梯（`replace(params) → replace → push` 或 `push → back 验证 → replace 兜底`）会在用户已经从子页返回父页后继续执行旧定时器，把子页重新打开；这也是它被整体移除的原因。房间信息同时走 router params（`pages/chat` 的 `protected`）与 `$app.$def.shared.pendingRoom`，所以 `onInit` 读完立刻清空，避免串房。
 
 会话列表头部保留一行状态（`正在加载…` / `已更新 N 个会话` / `✕ 失败原因` / 路由快照），因为滚动区末尾的失败文案常常看不到。
 
@@ -489,19 +482,21 @@ Talk 在每条回复上带完整 `parent` 对象，原消息已删除时给 `{ i
 - 回列表时 `pages/index` 的 `onShow` 仍会重拉一次，所以角标的最终值以服务端为准，本地清零只是避免「刚读完回去还显示 3」；
 - 历史翻页不写已读（§3），这一点没变。
 
-## 16. 1.4.0：导航栈、详情原位返回、已读、条数、预览、About 与标题折叠
+## 16. 1.4.0：导航栈、详情原位返回、已读、条数、预览与 About
 
 ### 16.1 打开子页面用 push-first，失败不销毁源页
 
 1.0.4 之后 VM 构造问题已修，但 `nav.navigate` 仍把 `replace` 放在第一级；进入 `pages/message` 会销毁 `pages/chat`，`message.goBack()` 的 `nav.leave(ROUTE.chat)` 在栈底只能无参数 `replace(chat)`，聊天页拿不到 token，报 `Missing conversation token`。
 
-现在 `nav.js`：
+现在 `nav.js` 每次导航只发一次延后（30ms）的重定向，不再有重试阶梯：
 
-- `navigate()`：延后 30 / 800 / 1600ms 的 `router.push({uri, params})` 阶梯，每次用 `router.getState()` 快照判断到达；2.4s 仍未到达只 toast + `onFail`，**绝不降级 replace**。不能用 `vm.leftPage` 当到达证据：被丢弃的 push 也可能触发 `onHide`。
-- `leave(target, params, onFail, failMessage)`：栈深 >0 先验证式 `back()`（30ms 后发出，700ms 核对路由快照），失败才 `replace({uri: target, params})`；`params` 是重建目标页所需的房间令牌等兜底参数。
-- `reset(target)`：`router.clear()` 后延后 `replace`，900ms 仍未到达再重试一次。登录/配置成功、设置清数据走它，避免 settings/login/setup 留在首页栈后。
+- `navigate()`：一次 `router.push({uri, params})`；同步抛错时 toast + `onFail`，**绝不降级 replace**。不再用 `router.getState()` 轮询到达，也不会在用户返回后继续推子页。
+- `leave(target, params, onFail, failMessage)`：栈深 >0 时一次 `back()`，否则一次 `replace({uri: target, params})`；`params` 是重建目标页所需的房间令牌等兜底参数。不做验证式回退。
+- `reset(target)`：`router.clear()` 后延后一次 `replace`。登录/配置成功、设置清数据走它，避免 settings/login/setup 留在首页栈后。
 
-`pages/chat.openDetail` 在 push 前把窗口写入 `shared.chatSnapshot`（token、messages、older/forward 游标、browsingHistory、reply、draft、unread、scrollY），detail 路由参数同时带 `token/name`。push 成功时聊天页只是 `onHide`，返回 `onShow` 不重新拉取；只有 `back()` 也被丢弃、由 `message.goBack` 的 `replace(chat, {token,name})` 兜底时，聊天页才从快照恢复行与滚动偏移，并跳过 `loadInitial()`。列表 `<scroll @scroll>` 记录 `lastScrollY`，`scrollToOffset()` 带 200ms 重试以等新节点完成排版。
+**返回后不会被旧阶梯重新打开。** 旧实现会在返回父页后继续执行挂着的推送/验证定时器，把子页再次推回（现象：从子页返回父页后又被重定向回子页）。既然每次导航只有一次 30ms 延后的调用，用户离开后就不存在任何还会改路由的定时器。`vm.navigating` 只在这一次调用期间阻止重复点击；`onFail` 仅在同步抛错时调用。
+
+`pages/chat.openDetail` 在 push 前把窗口写入 `shared.chatSnapshot`（token、messages、older/forward 游标、browsingHistory、reply、draft、unread、scrollY），detail 路由参数同时带 `token/name`。push 成功时聊天页只是 `onHide`，返回 `onShow` 不重新拉取；聊天页被 replace 重建时从快照恢复行与滚动偏移，并跳过 `loadInitial()`。列表 `<scroll @scroll>` 记录 `lastScrollY`，`scrollToOffset()` 带 200ms 重试以等新节点完成排版。
 
 ### 16.2 原生返回与页面状态
 
@@ -533,9 +528,9 @@ Vela 页面实现 `onBackPress()`，返回 `true` 表示页面自己处理（必
 
 `pages/about` 显示版本（`versionName (versionCode)`）、本地格式化的编译时间、commit hash。`scripts/build-watch.cjs` 在 staging 的 `src/common/scripts/buildinfo.js` 写入 `git rev-parse HEAD`、短 hash（有未提交修改加 `-dirty`）与 ISO 时间戳；仓库源文件保留 `dev` 兜底。构建失败/无 git 时写 `unknown`，不阻断打包。设置「关于」行改为 push 到该页。
 
-### 16.6 会话列表标题折叠
+### 16.6 会话列表标题折叠（已回退）
 
-`index` 的 `<scroll @scroll="onListScroll">` 读取 `scrollY`：内容上移（delta ≥ 12px）设 `headFolded = true`，下移（delta ≤ -12px）或回到顶部（y≤1）设 false。模板用 `if="{{!headFolded}}"` 移除 `.head`（不能用 `show`），滚动区切到 `.scroll-folded`：圆屏 380px（480−按钮 100）、矩形屏 570px（640−按钮 70）。点「刷新」先展开头部以便显示状态行。12px 阈值避免手指抖动反复切换。
+1.4.0 的标题折叠在真机上把主页滚动改废了：`<scroll @scroll="onListScroll">` 动态切换 `.scroll-folded`，模板用 `if="{{!headFolded}}"` 移除 `.head`。现已整体改回原来的固定滚动区：`<scroll class="scroll" scroll-y="{{true}}">`，圆屏 268px / 矩形屏 478px，头部常显，不再监听 `@scroll`、不再保留 `headFolded` 状态。
 
 ### 16.7 已读情况（共同已读）
 

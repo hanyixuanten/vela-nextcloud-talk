@@ -43,34 +43,30 @@ test('no page navigates with a bare router.push any more', () => {
   }
 })
 
-test('forward navigation is a deferred, verified push and never a replace', () => {
+test('forward navigation is one deferred push, never a replace or retry ladder', () => {
   const navigate = nav.slice(nav.indexOf('export function navigate'), nav.indexOf('export function leave'))
-  assert.match(nav, /PUSH_LADDER = \[30, 800, 1600\]/, 'explicit push ladder')
-  const firstPush = navigate.indexOf('router.push(targetOf(uri, params))')
-  assert.ok(firstPush > 0, 'the forward transition is push')
-  assert.ok(/setTimeout/.test(navigate.slice(0, firstPush)), 'the push is deferred out of the tap callback')
+  assert.equal((navigate.match(/setTimeout\(/g) || []).length, 1, 'a single deferred transition')
+  assert.match(navigate, /router\.push\(targetOf\(uri, params\)\)/, 'the forward transition is push')
+  assert.ok(navigate.indexOf('setTimeout(') < navigate.indexOf('router.push('), 'the push is deferred out of the tap callback')
   assert.ok(!/router\.replace/.test(navigate), 'a failed push must not replace the source page')
-  assert.ok(/movedTo\(uri, before\)/.test(navigate), 'arrival is checked against the router snapshot')
-  assert.match(nav.slice(nav.indexOf('function snapshot'), nav.indexOf('function targetOf')), /router\.getState/, 'getState is the witness')
-  const moved = nav.slice(nav.indexOf('function movedTo'), nav.indexOf('function targetOf'))
-  assert.match(moved, /snapshot\(\)/, 'movedTo reads that snapshot, never the page flag')
-  assert.ok(!/leftPage|\$visible/.test(moved), 'onHide on a dropped push must not count as arrival')
-  assert.ok(/prompt\.showToast/.test(navigate), 'a failed ladder still reports itself')
-  assert.ok(/onFail/.test(navigate), 'and returns control to the page so it can restore state')
+  assert.ok(!/PUSH_LADDER|PUSH_VERIFY|PUSH_GIVE_UP|scheduleRetry/.test(nav), 'no delayed retry ladder')
+  assert.match(navigate, /onFail/, 'a throwing push still reports itself')
 })
 
-test('back verifies router.back() and falls back to replace with params', () => {
+test('leaving is one deferred back or replace, with no verification retry', () => {
   const leave = nav.slice(nav.indexOf('export function leave'), nav.indexOf('export function reset'))
+  assert.equal((leave.match(/setTimeout\(/g) || []).length, 1, 'a single deferred transition')
   assert.ok(/router\.back\(\)/.test(leave), 'back() is still the first choice')
   assert.ok(/targetOf\(target, params\)/.test(leave), 'the replace fallback carries fallback params')
-  assert.ok(/movedTo\(target, before\)/.test(leave), 'a landed back() is verified')
   assert.ok(/setTimeout/.test(leave.slice(0, leave.indexOf('router.back()'))), 'back is deferred too')
-  assert.ok(/onFail/.test(leave), 'a page that cannot leave is told')
+  assert.ok(!/movedTo|scheduleReplace|LEAVE_VERIFY_MS/.test(nav), 'no delayed verification or replace ladder')
+  assert.ok(/onFail/.test(leave), 'a throwing transition still tells the page')
   assert.ok(/failMessage/.test(leave), 'and the toast text can be page specific')
 })
 
 test('reset clears the stack before replacing after auth/configuration', () => {
   const reset = nav.slice(nav.indexOf('export function reset'))
+  assert.equal((reset.match(/setTimeout\(/g) || []).length, 1, 'one deferred transition, no 900ms retry')
   assert.match(reset, /router\.clear\(\)/, 'old settings/login pages must not stay behind home')
   assert.match(reset, /router\.replace\(targetOf\(target, params\)\)/, 'then replace the target')
   assert.ok(reset.indexOf('router.clear()') < reset.indexOf('router.replace('), 'clear happens before replace')
@@ -130,6 +126,13 @@ test('chat restores its snapshot only when rebuilt by the fallback', () => {
   const onBack = methodOf(message, 'onBackPress')
   assert.match(onBack, /this\.goBack\(\)/)
   assert.match(message, /protected: \{[\s\S]*?token: ''[\s\S]*?name: ''/, 'detail page receives fallback token/name')
+})
+
+test('no stale navigation generation or cancel wiring remains', () => {
+  assert.ok(!/navEpoch|export function (cancel|leaving)|pendingNavigations/.test(nav), 'no legacy cancel/epoch API')
+  for (const [name, page] of [['index', index], ['chat', chat], ['settings', settings], ['message', message], ['about', about], ['login', login], ['setup', setup]]) {
+    assert.ok(!/nav\.(cancel|leaving)\(/.test(scriptOf(page)), `pages/${name} has no stale ladder wiring`)
+  }
 })
 
 test('settings, about and login all have a way back and forward through push', () => {

@@ -1,9 +1,8 @@
 // Runtime behaviour of nav.js with a fake router and a fake clock.
 //
-// The static suite pins the shape; this one proves the order: a working push
-// keeps the source page (no replace), a dropped push retries push, reports
-// failure and still never replaces the source. back() is verified and only a
-// dropped back falls through to replace with the fallback params.
+// Current model: exactly one deferred transition per navigation action. There
+// is no verify/retry ladder, so nothing stays armed after the user returns from
+// a child page.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
@@ -27,6 +26,7 @@ function harness(initial) {
     push(target) {
       calls.push({ type: 'push', target })
       if (router.mode === 'dropPush') return
+      if (router.mode === 'throwPush') throw new Error('push boom')
       state.index += 1
       state.path = target.uri
       state.name = target.uri.split('/').pop()
@@ -76,7 +76,7 @@ function harness(initial) {
     }
     now = until
   }
-  return { api, router, state, calls, toasts, advance }
+  return { api, router, state, calls, toasts, advance, timerCount: () => timers.size }
 }
 
 const plain = (value) => JSON.parse(JSON.stringify(value))
@@ -88,89 +88,127 @@ const test = (name, fn) => {
   console.log('  ok   ' + name)
 }
 
-test('a working push lands without replacing the source page', () => {
+test('a forward tap issues one deferred push and keeps the source page', () => {
   const h = harness()
   const vm = { leftPage: false }
   let failed = false
   h.api.navigate(vm, 'pages/chat', { token: 'tokA' }, 'fail', () => { failed = true })
-  h.advance(2600)
+  assert.equal(h.calls.length, 0, 'the transition is deferred out of the tap callback')
+  assert.equal(vm.navigating, true)
+  h.advance(29)
+  assert.equal(h.calls.length, 0)
+  h.advance(1)
   assert.deepEqual(plain(h.calls), [{ type: 'push', target: { uri: 'pages/chat', params: { token: 'tokA' } } }])
   assert.equal(h.state.path, 'pages/chat')
   assert.equal(failed, false)
   assert.equal(h.toasts.length, 0)
   assert.equal(vm.navigating, false)
+  assert.equal(h.timerCount(), 0, 'no retry timer stays armed')
 })
 
-test('a dropped push retries push, reports failure and never replaces', () => {
+test('a second tap while the deferred push is pending is ignored', () => {
+  const h = harness()
+  const vm = { leftPage: false }
+  h.api.navigate(vm, 'pages/chat', { token: 'tokA' }, 'fail')
+  h.api.navigate(vm, 'pages/settings', null, 'fail')
+  h.advance(3000)
+  assert.deepEqual(plain(h.calls.map((c) => c.type)), ['push'])
+  assert.equal(h.state.path, 'pages/chat')
+  assert.equal(h.timerCount(), 0)
+})
+
+test('a dropped push is not retried and never falls back to replace', () => {
   const h = harness()
   h.router.mode = 'dropPush'
   const vm = { leftPage: false }
-  let detail = null
-  h.api.navigate(vm, 'pages/message', { text: 'x' }, '打不开', (d) => { detail = d })
-  h.advance(2600)
-  assert.equal(h.calls.filter((c) => c.type === 'push').length, 3, 'three deferred pushes')
-  assert.equal(h.calls.some((c) => c.type === 'replace'), false, 'the source page is never replaced')
-  assert.equal(h.toasts.at(-1), '打不开')
-  assert.ok(detail, 'onFail gets the router detail')
+  let failed = false
+  h.api.navigate(vm, 'pages/message', { text: 'x' }, '打不开', () => { failed = true })
+  h.advance(5000)
+  assert.deepEqual(plain(h.calls.map((c) => c.type)), ['push'], 'exactly one transition attempt')
   assert.equal(h.state.path, 'pages/index', 'still on the source page')
   assert.equal(vm.navigating, false)
+  assert.equal(failed, false, 'there is no delayed verify timer to report a silent drop')
+  assert.equal(h.toasts.length, 0)
+  assert.equal(h.timerCount(), 0)
 })
 
-test('leave uses back when stack depth > 0 and keeps the pushed page', () => {
+test('a throwing push reports failure once and releases the page', () => {
+  const h = harness()
+  h.router.mode = 'throwPush'
+  const vm = { leftPage: false }
+  let detail = null
+  h.api.navigate(vm, 'pages/chat', { token: 'tokA' }, '打不开', (d) => { detail = d })
+  h.advance(3000)
+  assert.deepEqual(plain(h.calls.map((c) => c.type)), ['push'])
+  assert.equal(h.toasts.at(-1), '打不开')
+  assert.ok(detail && detail.thrown[0].includes('push boom'))
+  assert.equal(vm.navigating, false)
+  assert.equal(h.timerCount(), 0)
+})
+
+test('leaving at depth > 0 issues exactly one back()', () => {
   const h = harness({ index: 1, path: 'pages/message', name: 'message' })
-  // The page underneath is chat, so back() should land there.
-  h.router.back = () => {
-    h.calls.push({ type: 'back' })
-    h.state.index = 0
-    h.state.path = 'pages/chat'
-    h.state.name = 'chat'
-  }
   let failed = false
-  h.api.leave('pages/chat', { token: 'tokA' }, () => { failed = true })
-  h.advance(1200)
-  assert.equal(h.calls.some((c) => c.type === 'back'), true)
-  assert.equal(h.calls.some((c) => c.type === 'replace'), false)
+  h.api.leave('pages/index', { token: 'tokA' }, () => { failed = true })
+  assert.equal(h.calls.length, 0, 'back is deferred too')
+  h.advance(50)
+  assert.deepEqual(plain(h.calls.map((c) => c.type)), ['back'])
+  assert.equal(h.state.path, 'pages/index')
   assert.equal(failed, false)
+  assert.equal(h.timerCount(), 0)
 })
 
-test('a dropped back falls back to replace(chat, params) with the token', () => {
-  const h = harness({ index: 1, path: 'pages/message', name: 'message' })
-  h.router.mode = 'dropBack'
-  let failed = false
-  h.api.leave('pages/chat', { token: 'tokA', name: 'Room' }, () => { failed = true }, 'back failed')
-  h.advance(2000)
-  const replace = h.calls.find((c) => c.type === 'replace')
-  assert.ok(replace, 'replace fallback ran')
-  assert.deepEqual(plain(replace.target), { uri: 'pages/chat', params: { token: 'tokA', name: 'Room' } })
-  assert.equal(failed, false, 'the fallback landed')
-})
-
-test('leave at depth 0 replaces directly and verifies the target', () => {
+test('leaving at depth 0 issues exactly one replace with the fallback params', () => {
   const h = harness({ index: 0, path: 'pages/message', name: 'message' })
   let failed = false
-  h.api.leave('pages/home', null, () => { failed = true })
-  h.advance(1200)
+  h.api.leave('pages/chat', { token: 'tokA', name: 'Room' }, () => { failed = true }, 'back failed')
+  h.advance(50)
   assert.equal(h.calls.some((c) => c.type === 'back'), false)
-  assert.equal(h.calls.some((c) => c.type === 'replace'), true)
+  const replace = h.calls.find((c) => c.type === 'replace')
+  assert.ok(replace)
+  assert.deepEqual(plain(replace.target), { uri: 'pages/chat', params: { token: 'tokA', name: 'Room' } })
+  assert.equal(h.state.path, 'pages/chat')
   assert.equal(failed, false)
+  assert.equal(h.calls.length, 1, 'no verification or retry transition follows')
+  assert.equal(h.timerCount(), 0)
 })
 
-test('a completely dropped leave calls onFail', () => {
+test('a dropped back is not retried and has no replace fallback', () => {
   const h = harness({ index: 1, path: 'pages/message', name: 'message' })
   h.router.mode = 'dropBack'
-  h.router.replace = (target) => h.calls.push({ type: 'replace', target })
   let failed = false
-  h.api.leave('pages/chat', null, () => { failed = true })
-  h.advance(2200)
-  assert.equal(failed, true)
+  h.api.leave('pages/chat', null, () => { failed = true }, 'back failed')
+  h.advance(5000)
+  assert.deepEqual(plain(h.calls.map((c) => c.type)), ['back'], 'only the one redirect')
+  assert.equal(h.state.path, 'pages/message', 'the page stays put')
+  assert.equal(failed, false, 'no delayed verification remains')
+  assert.equal(h.toasts.length, 0)
+  assert.equal(h.timerCount(), 0)
 })
 
-test('reset clears before replacing', () => {
+test('returning from a child cannot reopen it: no ladder is armed', () => {
+  const h = harness()
+  const vm = { leftPage: false }
+  h.api.navigate(vm, 'pages/chat', { token: 'tokA' }, 'fail')
+  h.advance(50)
+  assert.equal(h.state.path, 'pages/chat')
+  h.api.leave('pages/index', null)
+  h.advance(3000)
+  assert.deepEqual(plain(h.calls.map((c) => c.type)), ['push', 'back'])
+  assert.equal(h.state.path, 'pages/index')
+  assert.equal(h.toasts.length, 0)
+  assert.equal(h.timerCount(), 0)
+})
+
+test('reset clears then replaces once, with no late retry', () => {
   const h = harness()
   h.api.reset('pages/index')
   h.advance(100)
   assert.deepEqual(plain(h.calls.map((c) => c.type)), ['clear', 'replace'])
   assert.equal(h.state.path, 'pages/index')
+  h.advance(5000)
+  assert.deepEqual(plain(h.calls.map((c) => c.type)), ['clear', 'replace'], 'no 900ms retry')
+  assert.equal(h.timerCount(), 0)
 })
 
 console.log('\n' + passed + ' passed, 0 failed')

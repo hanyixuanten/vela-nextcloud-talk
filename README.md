@@ -181,8 +181,7 @@ Vela 的 `fetch` 没有 cookie jar，所以 cookie 由 `api.js` 自己接管：j
 | 通知推送 | ❌ | Vela 没有第三方 app 的推送通道；后台不做消息同步，前台轮询只更新界面 |
 | 长消息 | ✅ | 气泡显示 4 行预览，点「展开全文」进详情页看整段文本；详情返回保留聊天窗口与原滚动位置 |
 | 输入预览 | ✅ | 输入态显示最新两条视觉行（按像素宽度从尾部切行，前加省略号） |
-| 系统返回 | ✅ | 所有子页面捕获 `onBackPress`：先收键盘/操作条，再回上一页（push 栈 + 验证式 back） |
-| 标题折叠 | ✅ | 会话列表上滚隐藏大标题/状态行并扩大列表，下滚或回顶恢复；刷新时展开 |
+| 系统返回 | ✅ | 所有子页面捕获 `onBackPress`：先收键盘/操作条，再回上一页（push 栈 + 单次 back） |
 | 关于 | ✅ | 独立 About 页：版本、编译时间、commit hash（构建时注入） |
 | 消息顺序 | ✅ | 最新的消息在最下面，紧挨输入条 |
 | 引用回复 | ✅ | 长按可回复的消息 →「回复」；点 × 可取消引用 |
@@ -266,7 +265,7 @@ vela-nextcloud-talk/
 │   ├── network.test.mjs          # 网络门：类型判定 + 探针只作证据
 │   ├── launch-gate.test.mjs      # 入口页路由决策与「先探网络再进主界面」
 │   ├── layout.test.mjs           # 静态布局：设计像素、if 显隐、键盘占位、可用高度
-│   ├── navigation.test.mjs       # 跳转：push-first、验证式 back、页面 onBackPress 与快照
+│   ├── navigation.test.mjs       # 跳转：单次延后 push/back、页面 onBackPress 与快照
 │   ├── nav-runtime.test.mjs      # nav.js 运行时行为（假路由/假时钟）
 │   ├── tailrows.test.mjs         # 输入态尾部两行预览
 │   ├── about.test.mjs            # About 页与构建元数据注入
@@ -405,7 +404,7 @@ sh scripts/sync-input-method.sh <git-ref>  # 指定分支或 commit
 ## 已知限制
 
 - **跨页状态只能放 app 实例**：每个页面是独立 webpack entry，`common/scripts/state.js` 的模块级对象是「每页一份」，跨页判定/缓存必须经 `this.$app.$def.shared`（见 `src/common/scripts/shared.js` 与 design.md 第 9 节），否则会出现 splash ⇄ 会话页互相踢球的死循环。
-- **跳转可能被静默丢弃**：这块固件上 `router.push` 可能不生效，跳转成功也不一定触发 `onHide`，两者从外面看都是「点了没反应」。`src/common/scripts/nav.js` 因此按「延后 → 逐级只变一个形式或参数 → 比对 `router.getState()` 快照」重试，全部落空才弹 toast；代价是返回栈退化为「回会话列表」（`nav.leave` 处理）。若目标页自己建不出来（见下一条），这个阶梯也只能报告而不能修复。见 design.md 第 11 节。
+- **跳转可能被静默丢弃**：这块固件上 `router.push` 可能不生效，跳转成功也不一定触发 `onHide`，两者从外面看都是「点了没反应」。`src/common/scripts/nav.js` 只发一次延后 30ms 的重定向（`navigate` 用 push、`leave` 用 back 或 replace）；同步抛错时才 toast / 调 `onFail`，异步落空不重试，避免返回父页后被旧定时器再次推到子页。若目标页自己建不出来（见下一条），单次跳转无法修复。见 design.md 第 11 节。
 - **页面 VM 不能同时声明 `data` 与 `protected`**：同时声明 `data` 与 `protected` 时页面 VM 根本建不出来：路由发出跳转，目标页构造失败，表现就是「点会话没反应」。会话页的状态块因此叫 `private`，`protected` 只接路由参数，`tests/page-vm.test.mjs` 对所有页面做这条静态检查。
 - **服务器不可达时仍可进入应用**：启动门只判网络接口类型（且仅 `none` 算离线），因此 `status.php` 探不通、`getType` 失败或超时都不会拦人；真正的失败会以「网络正常，但服务器不可达：网络请求失败：code=…」的文案出现在会话列表（对照探针通时），平台错误码同时打在日志里。启动页会显示当前阶段，卡住时能直接从表盘看出停在哪一步。
 - **短轮询**：使用 `lookIntoFuture=1` 拉取新消息，每次请求结束后再开始计时；固定每 15s 轮询。浏览历史或离开页面时暂停轮询。
