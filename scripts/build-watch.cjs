@@ -48,6 +48,32 @@ function copySources(source, destination) {
   }
 }
 
+// Render the staged copy of src/common/scripts/buildinfo.js from the source
+// repo's git state. Returns an unknown stub instead of failing the build when
+// git is unavailable; the committed fallback stays untouched in src/.
+function buildInfoSource(projectRoot, now) {
+  const run = (args) => {
+    try {
+      const result = spawnSync('git', ['-C', projectRoot, ...args], { encoding: 'utf8' })
+      if (!result || result.error || result.status !== 0) return null
+      return String(result.stdout || '').trim()
+    } catch (err) {
+      return null
+    }
+  }
+  const head = run(['rev-parse', 'HEAD'])
+  const commit = head || 'unknown'
+  const dirty = head ? Boolean(run(['status', '--porcelain', '--untracked-files=no'])) : false
+  const commitShort = head ? head.slice(0, 7) + (dirty ? '-dirty' : '') : 'unknown'
+  const date = now instanceof Date ? now : new Date(now)
+  const builtAt = isNaN(date.getTime()) ? '' : date.toISOString()
+  return 'export default {\n' +
+    '  commit: ' + JSON.stringify(commit) + ',\n' +
+    '  commitShort: ' + JSON.stringify(commitShort) + ',\n' +
+    '  builtAt: ' + JSON.stringify(builtAt) + '\n' +
+    '}\n'
+}
+
 const root = path.resolve(__dirname, '..')
 const output = path.join(root, 'dist')
 const stagingRoot = os.tmpdir()
@@ -56,6 +82,10 @@ try {
   // Keep Toolkit's own sibling .temp directory inside the staging tree too.
   const project = path.join(temp, 'project')
   copySources(path.join(root, 'src'), path.join(project, 'src'))
+  fs.writeFileSync(
+    path.join(project, 'src', 'common', 'scripts', 'buildinfo.js'),
+    buildInfoSource(root, new Date())
+  )
   fs.copyFileSync(path.join(root, 'package.json'), path.join(project, 'package.json'))
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(project, 'node_modules'), 'junction')
   // Copy, never symlink: the toolkit copies the project into ../.temp_<name>

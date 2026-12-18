@@ -1,0 +1,182 @@
+<template>
+  <div class="app-page">
+    <image class="app-bg" src="/common/images/bg/blue.png"></image>
+
+    <div class="bar">
+      <div class="back" @click="goBack">
+        <text class="back-icon">‹</text>
+      </div>
+      <text class="bar-title">{{ $t('about.title') }}</text>
+    </div>
+
+    <scroll class="scroll" scroll-y="{{true}}">
+      <div class="list">
+        <div class="card">
+          <div class="row">
+            <text class="row-label">{{ $t('about.version') }}</text>
+            <text class="row-value">{{ versionText }}</text>
+          </div>
+          <div class="row">
+            <text class="row-label">{{ $t('about.builtAt') }}</text>
+            <text class="row-value">{{ builtAtText }}</text>
+          </div>
+          <div class="row">
+            <text class="row-label">{{ $t('about.commit') }}</text>
+            <text class="row-value">{{ commitText }}</text>
+          </div>
+        </div>
+      </div>
+    </scroll>
+  </div>
+</template>
+
+<script>
+import manifest from '../../manifest.json'
+import buildinfo from '../../common/scripts/buildinfo'
+import nav from '../../common/scripts/nav'
+import { ROUTE } from '../../common/scripts/launch'
+
+function pad2(value) {
+  return value < 10 ? '0' + value : String(value)
+}
+
+function formatBuiltAt(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (isNaN(date.getTime())) return ''
+  return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate()) +
+    ' ' + pad2(date.getHours()) + ':' + pad2(date.getMinutes())
+}
+
+function commitLabel(info) {
+  const short = info && info.commitShort ? String(info.commitShort) : ''
+  if (short) return short
+  const full = info && info.commit ? String(info.commit) : ''
+  return full ? full.slice(0, 7) : ''
+}
+
+export default {
+  data: {
+    versionText: '',
+    builtAtText: '',
+    commitText: ''
+  },
+
+  onInit() {
+    const versionName = manifest.versionName || ''
+    const versionCode = manifest.versionCode === undefined ? '' : manifest.versionCode
+    const builtAt = formatBuiltAt(buildinfo && buildinfo.builtAt)
+    const commit = commitLabel(buildinfo)
+    this.versionText = versionCode === '' ? versionName : versionName + ' (' + versionCode + ')'
+    this.builtAtText = builtAt || this.$t('about.unknown')
+    this.commitText = commit || this.$t('about.unknown')
+  },
+
+  onBackPress() {
+    this.goBack()
+    return true
+  },
+
+  goBack() {
+    nav.leave(ROUTE.settings)
+  }
+}
+</script>
+
+<style>
+@import "../../common/styles/theme.css";
+
+/* Same chord budget as pages/message: 480 - (70 + 72 + 6 bar) - 16 = 316. The
+ * RECT block overrides for the 640 screen. Fixed pixels, never `flex: 1` — a
+ * flex-resolved scroll on this firmware compresses its content instead of
+ * letting it overflow (docs/design.md §11). */
+.bar {
+  width: 70%;
+  margin-top: 70px;
+  margin-bottom: 6px;
+}
+
+.scroll {
+  width: 480px;
+  height: 316px;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* Design pixels, not 100%: scroll content has no definite width to resolve a
+ * percentage against. */
+.list {
+  width: 480px;
+  padding-bottom: 12px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.card {
+  width: 394px;
+  margin-top: 6px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  border-radius: 26px;
+  background-color: #262626;
+  flex-direction: column;
+  align-items: center;
+}
+
+.row {
+  width: 362px;
+  height: 72px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.row-label {
+  width: 100px;
+  font-size: 22px;
+  font-weight: 500;
+  color: #9c9c9c;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.row-value {
+  width: 240px;
+  font-size: 23px;
+  font-weight: 500;
+  color: #ffffff;
+  text-align: right;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+/* if true: process.env.SHAPE === 'CIRCLE' */
+.scroll {
+  height: 316px;
+}
+/* endif */
+
+/* if true: process.env.SHAPE === 'RECT' */
+.app-bg {
+  width: 480px;
+  height: 640px;
+}
+.bar {
+  width: 86%;
+  margin-top: 10px;
+}
+/* 640 - (10+72+6 bar) - 16 = 536 */
+.scroll {
+  height: 536px;
+}
+.card {
+  width: 413px;
+}
+.row {
+  width: 381px;
+}
+.row-value {
+  width: 259px;
+}
+/* endif */
+</style>
