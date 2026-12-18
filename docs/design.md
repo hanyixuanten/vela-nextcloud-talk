@@ -81,11 +81,11 @@ half_width(y) = sqrt(240² - (y - 240)²)
 
 `flex: 1` 的消息列表因此解析成 0 高，整块只剩一条横缝。改成 `if` 后列表拿到 480 − 148 − 106 = 226px。聊天页模板里已经没有 `show`，登录页的键盘占位与两态互斥同样由 `if` 保证，两者都由 `tests/layout.test.mjs` 守护。
 
-草稿只显示末尾 60 字（`DRAFT_VIEW_LIMIT`），前面加省略号。这是为了避免长消息挤占输入区域。长按服务端标为可回复的消息后，页面仅保存目标 ID 和 48 个 UTF-16 代码单元以内的单行摘要（另加省略号），不额外获取原消息。发送失败保留草稿和引用；成功后清除。
+草稿预览按实际像素宽度取**最后两条视觉行**（`tailRows()`，超过时只在第一行前加 `…`），避免长消息挤占输入区域并保证正在输入的内容可见（见 §16.4）。长按服务端标为可回复的消息后，页面仅保存目标 ID 和 48 个 UTF-16 代码单元以内的单行摘要（另加省略号），不额外获取原消息。发送失败保留草稿和引用；成功后清除。
 
 ## 3. 消息顺序与游标
 
-列表按 **ID 倒序**展示，每次拉取 12 条、最多保留 24 个用于渲染的消息对象。正文截到 512 个 UTF-16 代码单元以内（另加省略号），作者名截到 48；不常驻原始 OCS 对象、附件数据或图片。这是常驻显示数据的限制，不是完整 JSON 响应和原生渲染的峰值内存保证。
+列表按 **ID 倒序**展示，每次拉取条数由设置 `pageSize` 决定（默认 12，可选 8/12/16/24，见 §16.3），窗口至少保留 16 条且随 `pageSize` 增大。正文截到 2000 个 UTF-16 代码单元以内（另加省略号），作者名截到 48；不常驻原始 OCS 对象、附件数据或图片。这是常驻显示数据的限制，不是完整 JSON 响应和原生渲染的峰值内存保证。
 
 - 列表底部点「加载更早消息」，使用历史方向的 `X-Chat-Last-Given`（缺失时取最小 ID）。短页不代表结束，`304` 或游标不再前进才隐藏入口。
 - 浏览历史时暂停向前轮询，窗口满后移出较新的行，仍可继续翻页。点「返回最新消息」重新获取最近一页并恢复轮询。历史载入不写已读。
@@ -153,9 +153,7 @@ pages/chat   onInit  → 取 token：router params → shared.pendingRoom → st
   "roomActorId": "9f2c…",     // sha1(sessionId)，聊天页判断「我发的」
   "sessionCookies": "spreed-session=…; spreed-guest-id=…",
   "keyboardType": "QWERTY",   // QWERTY | T9
-  "screenType": "circle",     // circle | rect
-  "pollInterval": 15000,
-  "fontScale": "normal"       // small | normal | large
+  "pageSize": 12              // 8 | 12 | 16 | 24（默认 12，非法值归一化为 12）
 }
 
 // nctalk.markers
@@ -490,3 +488,59 @@ Talk 在每条回复上带完整 `parent` 对象，原消息已删除时给 `{ i
 - 首次拉取最新一页与向前轮询到新消息时 `POST …/chat/{token}/read`，**服务端接受之后**才把头部计数和缓存列表里的这张卡片清零（`clearUnread()`）。顺序不能反：请求失败时把角标清掉，等于告诉用户「已读」而服务端并不知道；
 - 回列表时 `pages/index` 的 `onShow` 仍会重拉一次，所以角标的最终值以服务端为准，本地清零只是避免「刚读完回去还显示 3」；
 - 历史翻页不写已读（§3），这一点没变。
+
+## 16. 1.4.0：导航栈、详情原位返回、已读、条数、预览、About 与标题折叠
+
+### 16.1 打开子页面用 push-first，失败不销毁源页
+
+1.0.4 之后 VM 构造问题已修，但 `nav.navigate` 仍把 `replace` 放在第一级；进入 `pages/message` 会销毁 `pages/chat`，`message.goBack()` 的 `nav.leave(ROUTE.chat)` 在栈底只能无参数 `replace(chat)`，聊天页拿不到 token，报 `Missing conversation token`。
+
+现在 `nav.js`：
+
+- `navigate()`：延后 30 / 800 / 1600ms 的 `router.push({uri, params})` 阶梯，每次用 `router.getState()` 快照判断到达；2.4s 仍未到达只 toast + `onFail`，**绝不降级 replace**。不能用 `vm.leftPage` 当到达证据：被丢弃的 push 也可能触发 `onHide`。
+- `leave(target, params, onFail, failMessage)`：栈深 >0 先验证式 `back()`（30ms 后发出，700ms 核对路由快照），失败才 `replace({uri: target, params})`；`params` 是重建目标页所需的房间令牌等兜底参数。
+- `reset(target)`：`router.clear()` 后延后 `replace`，900ms 仍未到达再重试一次。登录/配置成功、设置清数据走它，避免 settings/login/setup 留在首页栈后。
+
+`pages/chat.openDetail` 在 push 前把窗口写入 `shared.chatSnapshot`（token、messages、older/forward 游标、browsingHistory、reply、draft、unread、scrollY），detail 路由参数同时带 `token/name`。push 成功时聊天页只是 `onHide`，返回 `onShow` 不重新拉取；只有 `back()` 也被丢弃、由 `message.goBack` 的 `replace(chat, {token,name})` 兜底时，聊天页才从快照恢复行与滚动偏移，并跳过 `loadInitial()`。列表 `<scroll @scroll>` 记录 `lastScrollY`，`scrollToOffset()` 带 200ms 重试以等新节点完成排版。
+
+### 16.2 原生返回与页面状态
+
+Vela 页面实现 `onBackPress()`，返回 `true` 表示页面自己处理（必须同步函数）：
+
+| 页面 | 行为 |
+| --- | --- |
+| `chat` | 发送中忽略；编辑态先收键盘（草稿保留）；有操作条先关；有引用先清；否则 `goBack()` |
+| `message` | 回 chat（优先 `back()`，兜底带 token/name replace） |
+| `settings` | 清除确认态先取消；否则回列表 |
+| `login` | 编辑态先收键盘；否则回上一页/兜底列表 |
+| `setup` | 已配置回列表，未配置去登录 |
+| `about` | 回设置 |
+| `splash/index/offline` | 不拦截，交给系统退出 |
+
+### 16.3 每次加载条数
+
+`store.DEFAULT_SETTINGS.pageSize = 12`，白名单 `PAGE_SIZE_OPTIONS = [8, 12, 16, 24]`，`normalizePageSize()` 把非法/篡改值收回到 12。设置页「每次加载」行循环切换并持久化；chat 的 `getMessages` 用 `limit: this.pageSize`，`mergeViews()` 的窗口为 `max(16, pageSize)`，避免选 24 条却只保留 16 条。返回聊天/重新进聊天时通过 `refreshSettings()` 生效。
+
+### 16.4 输入态两行尾部预览
+
+旧实现把末尾 60 字塞进一个 `text lines: 2`，节点从窗口开头显示并在末尾省略，输入超过两行后看到的是旧内容开头而不是最新输入。现在：
+
+- `textlayout.tailRows(text, size, width, maxRows=2)` 扩展 `splitRows(..., width)`，按像素宽度从末尾取最多两行；有省略时把 `…` 加在第一行前并裁掉一行宽度，仍保证每行不超过预算。
+- `chat.setDraft()` 按码点从尾部取 160 字（避免截断代理对），先 `renderText()` 命名 emoji 再分行；模板用两个直接子节点 `.editor-row`（298px 圆屏 / 413px 矩形，20px，`lines: 1`），空草稿显示占位行。
+- `.editor` 高 156px（320px 键盘上方 y=159 前留 3px），按钮行 margin-top 改 6px，引用预览缩到 34px，给两行预览留出 92px 头部预算。
+
+### 16.5 About 详情页与构建元数据
+
+`pages/about` 显示版本（`versionName (versionCode)`）、本地格式化的编译时间、commit hash。`scripts/build-watch.cjs` 在 staging 的 `src/common/scripts/buildinfo.js` 写入 `git rev-parse HEAD`、短 hash（有未提交修改加 `-dirty`）与 ISO 时间戳；仓库源文件保留 `dev` 兜底。构建失败/无 git 时写 `unknown`，不阻断打包。设置「关于」行改为 push 到该页。
+
+### 16.6 会话列表标题折叠
+
+`index` 的 `<scroll @scroll="onListScroll">` 读取 `scrollY`：内容上移（delta ≥ 12px）设 `headFolded = true`，下移（delta ≤ -12px）或回到顶部（y≤1）设 false。模板用 `if="{{!headFolded}}"` 移除 `.head`（不能用 `show`），滚动区切到 `.scroll-folded`：圆屏 380px（480−按钮 100）、矩形屏 570px（640−按钮 70）。点「刷新」先展开头部以便显示状态行。12px 阈值避免手指抖动反复切换。
+
+### 16.7 已读情况（共同已读）
+
+Talk 标准 API 没有逐人已读列表，只提供 `X-Chat-Last-Common-Read`（所有公开已读隐私者共同读到的最大消息 ID）。`api.getMessages` 接受 `lastCommonReadId` 参数并解析该响应头（缺失为 `null`，不能当 0）；聊天页首次请求显式传 0 以表明需要该头，之后传上次已知值。`applyCommonRead()` 单调推进 `commonReadId`；只在收到过合法响应头后（`commonReadKnown`）给自己消息加 `.msg-read` 行显示「已读/未读」，其他消息不显示；服务端无 `chat-read-status` 或本人读隐私为私有时保持隐藏，不误报未读。群聊中的含义是「全员共同已读」，不是逐人名单。
+
+### 16.8 版本
+
+本批可见改动对应 `versionName 1.4.0 / versionCode 43`；插件版本不变。
