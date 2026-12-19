@@ -217,6 +217,47 @@ await test('markRead without an id is a no-op', async () => {
   assert.equal(seen.length, before)
 })
 
+await test('editMessage PUTs the new text and returns the edited parent message', async () => {
+  const event = await api.editMessage('tokA', 11, 'second edited')
+  const request = seen.at(-1)
+  assert.equal(request.method, 'PUT')
+  assert.equal(request.url, '/ocs/v2.php/apps/spreed/api/v1/chat/tokA/11')
+  assert.deepEqual(JSON.parse(request.body), { message: 'second edited' })
+  assert.equal(event.systemMessage, 'message_edited')
+  assert.equal(event.parent.id, 11)
+  assert.equal(event.parent.message, 'second edited')
+  assert.equal(event.parent.lastEditTimestamp, 130)
+})
+
+await test('deleteMessage DELETEs the message and returns the deleted parent placeholder', async () => {
+  const event = await api.deleteMessage('tokA', 12)
+  const request = seen.at(-1)
+  assert.equal(request.method, 'DELETE')
+  assert.equal(request.url, '/ocs/v2.php/apps/spreed/api/v1/chat/tokA/12')
+  assert.equal(request.body, '')
+  assert.equal(event.systemMessage, 'message_deleted')
+  assert.equal(event.parent.id, 12)
+  assert.equal(event.parent.messageType, 'comment_deleted')
+
+  const history = await api.getMessages('tokA', { limit: 30 })
+  const deleted = history.messages.find((row) => row.id === 12)
+  assert.equal(deleted.messageType, 'comment_deleted')
+  assert.equal(history.messages.find((row) => row.id === 11).message, 'second edited')
+})
+
+await test('editMessage and deleteMessage propagate server errors', async () => {
+  await assert.rejects(api.editMessage('tokA', 999, 'nope'), (err) => {
+    assert.equal(err.status, 404)
+    assert.equal(err.message, 'Message not found')
+    return true
+  })
+  await assert.rejects(api.deleteMessage('tokA', 14), (err) => {
+    // 14 is the system event emitted by the edit above; Talk refuses those.
+    assert.equal(err.status, 405)
+    return true
+  })
+})
+
 await test('401 maps to a credential error', async () => {
   api.configure({ baseUrl: apiBase, user: 'alice', appPassword: 'wrong' })
   await assert.rejects(

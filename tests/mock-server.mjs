@@ -167,6 +167,72 @@ export function start() {
         return sendJson(201, { ocs: { meta: { status: 'ok', statuscode: 201, message: 'OK' }, data: reactions } })
       }
 
+      const chatMessageRoute = /^\/ocs\/v2\.php\/apps\/spreed\/api\/v1\/chat\/([^/]+)\/(\d+)$/.exec(url.pathname)
+      if (chatMessageRoute && (req.method === 'PUT' || req.method === 'DELETE')) {
+        const fail = (code, msg) => sendJson(code, {
+          ocs: { meta: { status: 'failure', statuscode: code, message: msg }, data: null }
+        })
+        const message = messages.find((row) => row.id === Number(chatMessageRoute[2]) && row.token === chatMessageRoute[1])
+        if (!message) return fail(404, 'Message not found')
+        if (message.messageType !== 'comment') return fail(405, 'Method not allowed')
+
+        const nextId = messages.at(-1).id + 1
+        let parent
+        let event
+        if (req.method === 'PUT') {
+          let parsed
+          try {
+            parsed = JSON.parse(body)
+          } catch (_) {
+            return fail(400, 'Invalid message payload')
+          }
+          if (!parsed || typeof parsed.message !== 'string' || parsed.message.trim() === '') {
+            return fail(400, 'Message required')
+          }
+          message.message = parsed.message
+          message.messageParameters = {}
+          message.lastEditActorType = 'users'
+          message.lastEditActorId = USER
+          message.lastEditActorDisplayName = 'Alice A.'
+          message.lastEditTimestamp = 130
+          parent = { ...message }
+          event = {
+            id: nextId,
+            token: 'tokA',
+            actorId: 'alice',
+            actorDisplayName: 'Alice',
+            message: 'You edited a message',
+            timestamp: 131,
+            messageType: 'system',
+            systemMessage: 'message_edited',
+            parent: parent
+          }
+          messages.push(event)
+          return envelope(event)
+        }
+
+        message.messageType = 'comment_deleted'
+        message.message = JSON.stringify({ deleted_by_type: 'users', deleted_by_id: USER, deleted_on: 132 })
+        message.messageParameters = {}
+        delete message.reactions
+        delete message.reactionsSelf
+        reactionsById.delete(message.id)
+        parent = { ...message }
+        event = {
+          id: nextId,
+          token: 'tokA',
+          actorId: 'alice',
+          actorDisplayName: 'Alice',
+          message: 'You deleted a message',
+          timestamp: 132,
+          messageType: 'system',
+          systemMessage: 'message_deleted',
+          parent: parent
+        }
+        messages.push(event)
+        return envelope(event)
+      }
+
       if (req.url.indexOf('/chat/tokA/read') >= 0) {
         if (req.method !== 'POST') {
           sendJson(405, {})

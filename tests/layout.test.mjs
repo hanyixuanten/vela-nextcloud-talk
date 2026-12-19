@@ -396,6 +396,21 @@ test('the pixel sizes above assume the 480 design width', () => {
   assert.equal(manifest.config.designWidth, 480)
 })
 
+test('the chat action bar carries edit/recall and the composer has an edit mode', () => {
+  const template = templateOf(pages.chat)
+  for (const handler of ['editSelection', 'armDelete', 'deleteSelection']) {
+    assert.match(template, new RegExp(`@click="${handler}"`), 'missing action ' + handler)
+  }
+  assert.match(template, /\$t\('chat\.edit'\)/)
+  assert.match(template, /\$t\('chat\.recall'\)/)
+  assert.match(template, /\$t\('chat\.confirmRecall'\)/)
+  assert.match(template, /if="\{\{editId > 0 && editing\}\}"/, 'edit mode shows its own composer hint')
+  assert.match(template, /\$t\('chat\.editing'\)/)
+  assert.match(template, /if="\{\{!sending && editId > 0\}\}"/, 'the send pill says save while editing')
+  assert.match(template, /\$t\('chat\.save'\)/)
+  assert.equal(/\sshow=/.test(template), false, 'no hidden edit/recall nodes may take layout height')
+})
+
 test('the chat composer previews the latest two visual rows explicitly', () => {
   const template = templateOf(pages.chat)
   assert.doesNotMatch(template, /class="editor-text"/, 'the old single multi-line preview node is gone')

@@ -85,11 +85,20 @@
       </scroll>
 
       <div class="inputbar reply-bar" if="{{actionId > 0}}">
-        <div class="reply-open" if="{{actionReplyable && !pickerOpen}}" @click="replyToSelection">
+        <div class="reply-open" if="{{actionReplyable && !pickerOpen && !actionConfirmDelete}}" @click="replyToSelection">
           <text class="reply-label">{{ $t('chat.reply') }}</text>
         </div>
-        <div class="reply-open" if="{{actionReactable && !pickerOpen}}" @click="openPicker">
+        <div class="reply-open" if="{{actionReactable && !pickerOpen && !actionConfirmDelete}}" @click="openPicker">
           <text class="reply-label">{{ $t('chat.react') }}</text>
+        </div>
+        <div class="reply-open" if="{{actionEditable && !pickerOpen && !actionConfirmDelete}}" @click="editSelection">
+          <text class="reply-label">{{ $t('chat.edit') }}</text>
+        </div>
+        <div class="reply-open" if="{{actionDeletable && !pickerOpen && !actionConfirmDelete}}" @click="armDelete">
+          <text class="reply-label">{{ $t('chat.recall') }}</text>
+        </div>
+        <div class="reply-open" if="{{actionConfirmDelete && !pickerOpen}}" @click="deleteSelection">
+          <text class="reply-label">{{ $t('chat.confirmRecall') }}</text>
         </div>
         <div class="reply-open" for="{{pickerChoices}}" @click="toggleReaction($item.emoji)">
           <text class="reaction-label">{{ $item.label }}</text>
@@ -119,10 +128,16 @@
     <div class="editor" if="{{editing}}">
       <!-- Tap the draft preview or the cancel button to close the keyboard. -->
       <div class="editor-head">
-        <text class="editor-name" if="{{!replyId}}" @click="stopEdit">{{ title }}</text>
+        <text class="editor-name" if="{{!replyId && !editId}}" @click="stopEdit">{{ title }}</text>
         <div class="reply-bar reply-preview" if="{{replyId > 0 && editing}}">
           <text class="reply-summary" @click="stopEdit">{{ replySummary }}</text>
           <div class="reply-clear" @click="clearReply">
+            <text class="reply-label">×</text>
+          </div>
+        </div>
+        <div class="reply-bar reply-preview" if="{{editId > 0 && editing}}">
+          <text class="reply-summary" @click="stopEdit">{{ $t('chat.editing') }}</text>
+          <div class="reply-clear" @click="stopEdit">
             <text class="reply-label">×</text>
           </div>
         </div>
@@ -140,7 +155,9 @@
           <text class="pill-small-text">{{ emojiOpen ? $t('chat.keyboard') : $t('chat.emoji') }}</text>
         </div>
         <div class="pill pill-primary editor-send" @click="send">
-          <text class="pill-small-text">{{ sending ? $t('chat.sending') : $t('chat.send') }}</text>
+          <text class="pill-small-text" if="{{!sending && editId > 0}}">{{ $t('chat.save') }}</text>
+          <text class="pill-small-text" if="{{!sending && !editId}}">{{ $t('chat.send') }}</text>
+          <text class="pill-small-text" if="{{sending}}">{{ $t('chat.sending') }}</text>
         </div>
       </div>
     </div>
@@ -380,6 +397,17 @@ function isReactionEvent(message) {
   return type === 'reaction' || type === 'reaction_revoked' || type === 'reaction_deleted'
 }
 
+/**
+ * Editing and recalling a message is delivered as a follow-up system event
+ * whose `parent` is a snapshot of the changed message. Neither event is a row
+ * of its own: the client replaces the original row and lets the event advance
+ * only the poll cursor.
+ */
+function isMessageUpdateEvent(message) {
+  const type = message.systemMessage
+  return type === 'message_edited' || type === 'message_deleted'
+}
+
 export default {
   // The router hands this page its params through `protected`. On this VM a
   // page may declare `protected`/`public`/`private` **or** `data` — never both:
@@ -409,6 +437,9 @@ export default {
     actionId: 0,
     actionReplyable: false,
     actionReactable: false,
+    actionEditable: false,
+    actionDeletable: false,
+    actionConfirmDelete: false,
     pickerOpen: false,
     pickerChoices: [],
     // The emoji sheet is shown instead of the keyboard, never next to it: the
@@ -417,6 +448,7 @@ export default {
     emojiPage: 0,
     emojiPageLabel: '1/4',
     editing: false,
+    editId: 0,
     loading: false,
     // Unread count this room had when the list handed it over. It drops to 0 as
     // soon as the read marker is accepted, so the header and the list badge
@@ -468,6 +500,10 @@ export default {
     this.initialised = false
     this.visible = false
     this.reacting = false
+    this.deleting = false
+    this.editId = 0
+    this.draftBeforeEdit = ''
+    this.scrollBeforeEdit = 0
     this.receiveGeneration = 0
     this.receiveStartedAt = 0
     this.scrollTimer = null
@@ -517,12 +553,19 @@ export default {
     // the foreground session that opened it, so returning from the detail page
     // or from the background must not leave it on screen.
     if (!this.sending) {
+      const wasEditingMessage = this.editId > 0
+      const returnScroll = this.scrollBeforeEdit
+      if (wasEditingMessage) this.cancelEditState()
       const rebuilt = this.editing
       this.editing = false
       this.emojiOpen = false
       // Dropping the editor rebuilds the list node, and a fresh <scroll> starts
       // at offset 0 — the oldest row. Put it back where the user left it.
-      if (rebuilt && this.initialised && !this.browsingHistory) this.scrollToLatest()
+      if (rebuilt && this.initialised) {
+        if (wasEditingMessage) this.scrollToOffset(returnScroll)
+        else if (!this.browsingHistory) this.scrollToLatest()
+      }
+      if (wasEditingMessage) this.scrollBeforeEdit = 0
     }
     const shared = sharedOf(this, state)
     if (shared && shared.chatSnapshot && shared.chatSnapshot.token === this.token) {
@@ -665,9 +708,16 @@ export default {
     this.receiving = false
     this.loading = false
     this.actionId = 0
+    this.actionReplyable = false
+    this.actionReactable = false
+    this.actionEditable = false
+    this.actionDeletable = false
+    this.actionConfirmDelete = false
     this.pickerOpen = false
     this.pickerChoices = []
     this.emojiOpen = false
+    this.editId = 0
+    this.deleting = false
     if (typeof this.stopPolling === 'function') this.stopPolling()
     else if (this.timer !== null) {
       clearTimeout(this.timer)
@@ -680,6 +730,8 @@ export default {
     this.draft = ''
     this.draftView = ''
     this.draftRows = []
+    this.draftBeforeEdit = ''
+    this.scrollBeforeEdit = 0
     this.replySummary = ''
     const shared = sharedOf(this, state)
     if (shared && shared.chatSnapshot && shared.chatSnapshot.token === this.token) {
@@ -708,7 +760,7 @@ export default {
   schedulePoll(delay) {
     this.stopPolling()
     this.releaseStaleReceive()
-    if (!this.visible || this.browsingHistory || this.receiving || this.reacting) return
+    if (!this.visible || this.browsingHistory || this.receiving || this.reacting || this.deleting) return
     this.timer = setTimeout(() => {
       this.timer = null
       if (this.initialised) this.pollOnce()
@@ -732,7 +784,7 @@ export default {
   },
 
   loadOlder() {
-    if (!this.olderCursor || this.sending || this.editing) return
+    if (!this.olderCursor || this.sending || this.editing || this.deleting) return
     return this.receive('older')
   },
 
@@ -744,7 +796,7 @@ export default {
   // Serialize message reads, including retries and foreground transitions.
   receive(mode) {
     this.releaseStaleReceive()
-    if (!this.visible || !this.token || this.receiving || this.reacting) return
+    if (!this.visible || !this.token || this.receiving || this.reacting || this.deleting) return
     this.stopPolling()
     this.receiving = true
     this.receiveStartedAt = Date.now()
@@ -770,7 +822,8 @@ export default {
       if (result.lastCommonRead !== undefined && result.lastCommonRead !== null) {
         this.applyCommonRead(result.lastCommonRead)
       }
-      const snapshots = Object.create(null)
+      const reactionUpdates = Object.create(null)
+      const messageUpdates = Object.create(null)
       let rawFirst = 0
       let rawLast = 0
       // Highest id that is a real message (reaction events excluded): the read
@@ -793,16 +846,27 @@ export default {
           rawFirst = Math.max(rawFirst, id)
           rawLast = rawLast ? Math.min(rawLast, id) : id
         }
-        if (!isReactionEvent(message)) {
-          newestSeen = Math.max(newestSeen, id)
-          if (!known[id]) views.push(this.toView(message))
+        if (isReactionEvent(message)) {
+          if (!forward || !message.parent || message.parent.deleted) return
+          const parentId = Number(message.parent.id)
+          if (parentId > 0 && (!reactionUpdates[parentId] || id > reactionUpdates[parentId].id)) {
+            reactionUpdates[parentId] = { id, parent: message.parent }
+          }
           return
         }
-        if (!forward || !message.parent || message.parent.deleted) return
-        const parentId = Number(message.parent.id)
-        if (parentId > 0 && (!snapshots[parentId] || id > snapshots[parentId].id)) {
-          snapshots[parentId] = { id, parent: message.parent }
+        if (isMessageUpdateEvent(message)) {
+          // Like reaction events, these are change notifications, not rows. In
+          // forward mode the snapshot is applied to the row that is already on
+          // screen; older/latest loads already contain the edited/deleted copy.
+          if (!forward || !message.parent) return
+          const parentId = Number(message.parent.id)
+          if (parentId > 0 && (!messageUpdates[parentId] || id > messageUpdates[parentId].id)) {
+            messageUpdates[parentId] = { id, parent: message.parent, kind: message.systemMessage }
+          }
+          return
         }
+        newestSeen = Math.max(newestSeen, id)
+        if (!known[id]) views.push(this.toView(message))
       })
       // Oldest first: the list is read top-down and the newest row is the one
       // next to the input bar.
@@ -836,17 +900,29 @@ export default {
           this.olderCursor = this.messages[0].id
         }
       }
-      if (forward && Object.keys(snapshots).length) {
+      const updatedReactions = Object.keys(reactionUpdates)
+      const updatedMessages = Object.keys(messageUpdates)
+      if (forward && (updatedMessages.length || updatedReactions.length)) {
         this.messages = this.messages.map((row) => {
-          const event = snapshots[row.id]
-          if (!row.reactable || !event) return row
-          const self = selfReactions(event.parent)
-          return Object.assign({}, row, {
-            reactionSelf: self,
-            reactionMask: reactionMask(event.parent),
-            reactionSummary: this.reactionLine(event.parent.reactions, self)
-          })
+          let next = row
+          const update = messageUpdates[row.id]
+          if (update) {
+            next = update.kind === 'message_deleted'
+              ? this.recalledView(row)
+              : this.markEdited(this.updatedView(row, update.parent))
+          }
+          const event = reactionUpdates[row.id]
+          if (next.reactable && event) {
+            const self = selfReactions(event.parent)
+            next = Object.assign({}, next, {
+              reactionSelf: self,
+              reactionMask: reactionMask(event.parent),
+              reactionSummary: this.reactionLine(event.parent.reactions, self)
+            })
+          }
+          return next
         })
+        this.refreshActions()
         if (this.pickerOpen) this.openPicker()
       }
       if (!forward || newest > cursor) this.scrollToLatest()
@@ -884,7 +960,7 @@ export default {
     all.sort((a, b) => a.id - b.id)
     const unique = all.filter((view, i) => i === 0 || all[i - 1].id !== view.id)
     this.messages = keepOldest ? unique.slice(0, windowSize) : unique.slice(-windowSize)
-    if (this.actionId && !this.messages.some((row) => row.id === this.actionId)) this.closeActions()
+    this.refreshActions()
     return unique.length > windowSize
   },
 
@@ -995,6 +1071,7 @@ export default {
     const mine = !isSystem && this.isMine(actorId, message)
     const author = clipDisplay(String(message.actorDisplayName || ''), 48)
     const reactable = !isSystem && message.deleted !== true && (!message.messageType || message.messageType === 'comment')
+    const deletable = mine && reactable
     const self = reactable ? selfReactions(message) : []
     const quote = this.quoteOf(message.parent)
     // The full text is kept (up to MESSAGE_LIMIT) because the detail page shows
@@ -1002,6 +1079,16 @@ export default {
     // characters, so the cut is at a line boundary the reader can see.
     const text = clipDisplay(fmt.renderMessage(message), MESSAGE_LIMIT)
     const rows = splitRows(text, this.fontSize, PREVIEW_ROWS)
+    // Editing works on the raw message (emoji codepoints, not their displayed
+    // names). Keep it only for plain own messages that fit the app's window,
+    // and keep rich-object shares out: their raw `{file}` token is not the
+    // text a user sees and would be destroyed by an ordinary edit.
+    const rawText = message.message == null ? '' : String(message.message)
+    const hasParameters = Object.keys(message.messageParameters || {}).length > 0
+    const editable = deletable && rawText.length > 0 && rawText.length <= MESSAGE_LIMIT && !hasParameters
+    const edited = Number(message.lastEditTimestamp) > 0
+    const clock = fmt.formatClock(message.timestamp)
+    const editedMark = edited ? ' · ' + this.$t('chat.edited') : ''
 
     return {
       id: Number(message.id),
@@ -1011,12 +1098,17 @@ export default {
       // `more` drives the 展开全文 line and is why the bubble never silently
       // eats the second half of a message.
       more: countRows(text, this.fontSize) > PREVIEW_ROWS,
-      meta: mine ? fmt.formatClock(message.timestamp) : author + ' · ' + fmt.formatClock(message.timestamp),
+      meta: mine ? clock + editedMark : author + ' · ' + clock + editedMark,
       // Kept verbatim: a quote built from this row (a send response without a
       // `parent`) needs the author, and `meta` also carries a clock.
       author: author,
       mine: mine,
-      replyable: !isSystem && message.isReplyable === true,
+      replyable: !isSystem && message.deleted !== true && message.messageType !== 'comment_deleted' && message.isReplyable === true,
+      // Own plain messages can be edited and recalled from the long-press bar.
+      editable: editable,
+      deletable: deletable,
+      editText: editable ? rawText : '',
+      edited: edited,
       // The quoted original, shown above the body (see the template).
       quoted: Boolean(quote),
       quoteMeta: quote ? quote.meta : '',
@@ -1025,8 +1117,8 @@ export default {
       reactionSelf: self,
       reactionMask: reactable ? reactionMask(message) : 0,
       reactionSummary: reactable ? this.reactionLine(message.reactions, self) : '',
-      read: mine && this.commonReadKnown && Number(message.id) <= this.commonReadId,
-      showRead: mine && this.commonReadKnown
+      read: reactable && mine && this.commonReadKnown && Number(message.id) <= this.commonReadId,
+      showRead: reactable && mine && this.commonReadKnown
     }
   },
 
@@ -1044,7 +1136,7 @@ export default {
     if (advanced) this.commonReadId = next
     if (!first && !advanced) return
     this.messages = this.messages.map((row) => {
-      if (!row.mine) return row
+      if (!row.mine || !row.reactable) return row
       const read = row.id <= this.commonReadId
       if (row.showRead === true && row.read === read) return row
       return Object.assign({}, row, { read: read, showRead: true })
@@ -1087,6 +1179,91 @@ export default {
   },
 
   /**
+   * Rebuild a row from a Talk snapshot without dropping fields the snapshot
+   * may omit. Editing never changes a quote or its reactions, but an edit
+   * event's `parent` is not guaranteed to carry the nested `parent` / reaction
+   * maps, so keep what the row already displayed.
+   */
+  updatedView(row, raw) {
+    const next = this.toView(raw)
+    if (next.reactable && !next.reactionSummary && row.reactionSummary) {
+      next.reactionSelf = row.reactionSelf
+      next.reactionMask = row.reactionMask
+      next.reactionSummary = row.reactionSummary
+    }
+    if (!next.quoted && row.quoted && raw && raw.messageType !== 'comment_deleted' && !raw.deleted) {
+      next.quoted = true
+      next.quoteMeta = row.quoteMeta
+      next.quoteText = row.quoteText
+    }
+    return next
+  },
+
+  /** Add the 「已编辑」 marker even when a server snapshot omitted the metadata. */
+  markEdited(view) {
+    if (view.edited) return view
+    const label = this.$t('chat.edited')
+    const next = Object.assign({}, view, { edited: true })
+    next.meta = next.meta ? next.meta + ' · ' + label : label
+    return next
+  },
+
+  /** Fallback when an edit response has no usable `parent` snapshot. */
+  localEditedRow(row, text) {
+    const raw = String(text || '')
+    const display = clipDisplay(renderText(raw, (key) => this.$t(key)), MESSAGE_LIMIT)
+    const fits = raw.length <= MESSAGE_LIMIT
+    return this.markEdited(Object.assign({}, row, {
+      text: display,
+      rows: splitRows(display, this.fontSize, PREVIEW_ROWS),
+      more: countRows(display, this.fontSize) > PREVIEW_ROWS,
+      editable: fits && row.deletable === true,
+      editText: fits ? raw : ''
+    }))
+  },
+
+  /** A recalled message stays in the timeline as Talk's deleted placeholder. */
+  recalledView(row) {
+    const text = this.$t('chat.deleted')
+    return Object.assign({}, row, {
+      text: text,
+      rows: splitRows(text, this.fontSize, PREVIEW_ROWS),
+      more: false,
+      quoted: false,
+      quoteMeta: '',
+      quoteText: '',
+      replyable: false,
+      reactable: false,
+      editable: false,
+      deletable: false,
+      editText: '',
+      edited: false,
+      reactionSelf: [],
+      reactionMask: 0,
+      reactionSummary: '',
+      read: false,
+      showRead: false
+    })
+  },
+
+  applyEditedRow(id, result, text) {
+    const candidate = result && result.parent && Number(result.parent.id) === id
+      ? result.parent
+      : (result && Number(result.id) === id ? result : null)
+    this.messages = this.messages.map((row) => {
+      if (row.id !== id) return row
+      if (!candidate) return this.localEditedRow(row, text)
+      return this.markEdited(this.updatedView(row, candidate))
+    })
+    this.refreshActions()
+  },
+
+  applyRecalled(id) {
+    this.messages = this.messages.map((row) => (row.id === id ? this.recalledView(row) : row))
+    this.refreshActions()
+  },
+
+  /**
    * Open the full message, the way HyperBilibili opens a long comment: the card
    * is a fixed-height preview and the whole text lives on `pages/message`
    * (`pages/tools/textdetail` there). Router params carry the text; `shared`
@@ -1094,7 +1271,7 @@ export default {
    * (see pages/message onInit).
    */
   openDetail(id) {
-    if (!this.visible || this.sending || this.editing || this.reacting) return
+    if (!this.visible || this.sending || this.editing || this.reacting || this.deleting) return
     const row = this.messages.find((message) => message.id === id)
     if (!row) return
     const detail = {
@@ -1146,25 +1323,107 @@ export default {
   /* ------------------------------------------------------------------ */
 
   selectMessage(id) {
-    if (!this.visible || !this.initialised || this.loading || this.sending || this.editing || this.reacting) return
+    if (!this.visible || !this.initialised || this.loading || this.sending || this.editing || this.reacting || this.deleting) return
     if (!Number.isSafeInteger(id) || id <= 0) return
     const row = this.messages.find((message) => message.id === id)
-    if (!row || (!row.replyable && !row.reactable)) return
+    if (!row || (!row.replyable && !row.reactable && !row.editable && !row.deletable)) return
     this.closeActions()
     this.actionId = id
-    this.actionReplyable = row.replyable
-    this.actionReactable = row.reactable
+    this.actionReplyable = Boolean(row.replyable)
+    this.actionReactable = Boolean(row.reactable)
+    this.actionEditable = Boolean(row.editable)
+    this.actionDeletable = Boolean(row.deletable)
   },
 
   closeActions() {
     this.actionId = 0
     this.actionReplyable = false
     this.actionReactable = false
+    this.actionEditable = false
+    this.actionDeletable = false
+    this.actionConfirmDelete = false
     this.pickerOpen = false
     this.pickerChoices = []
   },
 
+  /** Keep the action bar honest after a poll updates or removes its row. */
+  refreshActions() {
+    if (!this.actionId) return
+    const row = this.messages.find((message) => message.id === this.actionId)
+    if (!row || (!row.replyable && !row.reactable && !row.editable && !row.deletable)) {
+      this.closeActions()
+      return
+    }
+    this.actionReplyable = Boolean(row.replyable)
+    this.actionReactable = Boolean(row.reactable)
+    this.actionEditable = Boolean(row.editable)
+    this.actionDeletable = Boolean(row.deletable)
+    if (!this.actionDeletable) this.actionConfirmDelete = false
+  },
+
+  /** Start editing the selected own message in the existing composer. */
+  editSelection() {
+    if (!this.visible || !this.initialised || this.loading || this.sending || this.editing || this.reacting || this.deleting) return
+    const id = this.actionId
+    const row = this.messages.find((message) => message.id === id)
+    this.closeActions()
+    if (!row || !row.editable || !row.editText) return
+    this.draftBeforeEdit = this.draft
+    this.scrollBeforeEdit = this.lastScrollY
+    this.replyId = 0
+    this.replySummary = ''
+    this.editId = row.id
+    this.setDraft(row.editText)
+    this.editing = true
+    this.emojiOpen = false
+    this.error = ''
+  },
+
+  /** First tap on 撤回 only arms the confirmation; a second tap sends DELETE. */
+  armDelete() {
+    if (!this.actionId || !this.actionDeletable || this.deleting) return
+    this.pickerOpen = false
+    this.pickerChoices = []
+    this.actionConfirmDelete = true
+  },
+
+  /** Turn edit/recall HTTP failures into watch-sized text. */
+  actionError(err, fallbackKey) {
+    const status = Number(err && err.status)
+    if (status === 400) return this.$t('chat.actionExpired')
+    if (status === 403) return this.$t('chat.actionForbidden')
+    if (status === 404) return this.$t('chat.messageGone')
+    if (status === 405) return this.$t('chat.actionUnsupported')
+    return (err && err.message) || this.$t(fallbackKey)
+  },
+
+  deleteSelection() {
+    if (!this.visible || !this.actionConfirmDelete || !this.actionId || !this.actionDeletable) return
+    if (this.sending || this.deleting) return
+    if (this.receiving) {
+      prompt.showToast({ message: this.$t('index.loading'), duration: 1500 })
+      return
+    }
+    const id = this.actionId
+    this.deleting = true
+    this.stopPolling()
+    this.closeActions()
+    return api.deleteMessage(this.token, id).then(() => {
+      this.applyRecalled(id)
+    }).catch((err) => {
+      if (!this.visible) return
+      prompt.showToast({
+        message: this.actionError(err, 'chat.recallError'),
+        duration: 2000
+      })
+    }).then(() => {
+      this.deleting = false
+      this.schedulePoll(this.pollInterval)
+    })
+  },
+
   replyToSelection() {
+    if (this.actionConfirmDelete) return
     const id = this.actionId
     this.closeActions()
     this.selectReply(id)
@@ -1185,7 +1444,7 @@ export default {
 
   openPicker() {
     const row = this.messages.find((message) => message.id === this.actionId)
-    if (!row || !row.reactable || this.reacting) return
+    if (!row || !row.reactable || this.reacting || this.deleting) return
     this.pickerChoices = REACTIONS.map((emoji, i) => ({
       emoji,
       // A name, not the glyph: `emoji + '−'` was a box with a minus next to it.
@@ -1196,7 +1455,7 @@ export default {
 
   toggleReaction(emoji) {
     const i = REACTIONS.indexOf(emoji)
-    if (i < 0 || !this.visible || !this.pickerOpen || this.reacting) return
+    if (i < 0 || !this.visible || !this.pickerOpen || this.reacting || this.deleting) return
     if (this.receiving) {
       prompt.showToast({ message: this.$t('index.loading'), duration: 1500 })
       return
@@ -1233,7 +1492,7 @@ export default {
   },
 
   selectReply(id) {
-    if (!this.visible || !this.initialised || this.loading || this.sending || this.editing) return
+    if (!this.visible || !this.initialised || this.loading || this.sending || this.editing || this.deleting) return
     if (!Number.isSafeInteger(id) || id <= 0) return
     const row = this.messages.find((message) => message.id === id)
     if (!row || !row.replyable) return
@@ -1242,7 +1501,7 @@ export default {
   },
 
   startReply() {
-    if (!this.replyId || this.loading || this.sending) return
+    if (!this.replyId || this.loading || this.sending || this.deleting) return
     this.editing = true
     this.error = ''
   },
@@ -1255,7 +1514,7 @@ export default {
   },
 
   startEdit() {
-    if (!this.initialised || this.loading || this.browsingHistory || this.sending) return
+    if (!this.initialised || this.loading || this.browsingHistory || this.sending || this.deleting || this.editId > 0) return
     this.editing = true
     this.emojiOpen = false
     this.error = ''
@@ -1291,15 +1550,31 @@ export default {
     this.setDraft(this.draft + String(emoji || ''))
   },
 
+  /** Drop an in-progress edit and put the pre-edit draft back. */
+  cancelEditState() {
+    if (!this.editId) return false
+    this.editId = 0
+    this.setDraft(this.draftBeforeEdit || '')
+    this.draftBeforeEdit = ''
+    return true
+  },
+
   stopEdit() {
     if (this.sending) return
+    const wasEditingMessage = this.editId > 0
+    const returnScroll = this.scrollBeforeEdit
+    if (wasEditingMessage) this.cancelEditState()
     const rebuilt = this.editing
     this.editing = false
     this.emojiOpen = false
     // Closing the editor rebuilds the message list, and a fresh <scroll> is at
     // offset 0: without this, backing out of the keyboard left the user on the
     // oldest message of the window.
-    if (rebuilt && this.initialised && !this.browsingHistory) this.scrollToLatest()
+    if (rebuilt && this.initialised) {
+      if (wasEditingMessage) this.scrollToOffset(returnScroll)
+      else if (!this.browsingHistory) this.scrollToLatest()
+    }
+    if (wasEditingMessage) this.scrollBeforeEdit = 0
   },
 
   setDraft(value) {
@@ -1331,7 +1606,9 @@ export default {
 
   send() {
     const text = String(this.draft || '').trim()
-    if (!text || this.sending || (this.browsingHistory && !this.replyId)) return
+    const editId = this.editId
+    if (!text || this.sending || (this.browsingHistory && !this.replyId && !editId)) return
+    if (editId > 0) return this.saveEdit(editId, text)
 
     // Read before clearReply(): the response usually carries the parent itself,
     // and this is the fallback when it does not.
@@ -1372,6 +1649,36 @@ export default {
         if (!this.visible) return
         prompt.showToast({
           message: (err && err.message) || '发送失败',
+          duration: 2000
+        })
+      })
+  },
+
+  saveEdit(id, text) {
+    this.sending = true
+    return api.editMessage(this.token, id, text)
+      .then((result) => {
+        this.sending = false
+        this.applyEditedRow(id, result, text)
+        const returnScroll = this.scrollBeforeEdit
+        this.editId = 0
+        this.draftBeforeEdit = ''
+        this.scrollBeforeEdit = 0
+        this.setDraft('')
+        this.editing = false
+        this.emojiOpen = false
+        if (this.visible) {
+          // Editing may have started on a historical message; return to where
+          // that row was instead of jumping to the newest message.
+          this.scrollToOffset(returnScroll)
+          this.schedulePoll(0)
+        }
+      })
+      .catch((err) => {
+        this.sending = false
+        if (!this.visible) return
+        prompt.showToast({
+          message: this.actionError(err, 'chat.editError'),
           duration: 2000
         })
       })

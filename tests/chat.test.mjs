@@ -31,6 +31,8 @@ let sendFailure = false
 let nextSentId = 0
 const mutations = []
 const mutate = (counts) => mutations.at(-1).resolve(counts)
+const edits = []
+const deletes = []
 const timers = new Map()
 let timerId = 0
 // The page defers one scroll-to-bottom retry per load (SCROLL_RETRY_MS). It is
@@ -83,6 +85,10 @@ const ctx = {
     },
     setReaction: (token, id, emoji, active) => new Promise((resolve, reject) =>
       mutations.push({ args: [token, id, emoji, active], resolve, reject })),
+    editMessage: (token, id, text) => new Promise((resolve, reject) =>
+      edits.push({ args: [token, id, text], resolve, reject })),
+    deleteMessage: (token, id) => new Promise((resolve, reject) =>
+      deletes.push({ args: [token, id], resolve, reject })),
     markRead: async (token, id) => read.push(id)
   },
   setTimeout: (fn, delay) => (timers.set(++timerId, { fn, delay }), timerId),
@@ -103,7 +109,13 @@ let scrollNodePresent = true
 const STRINGS = {
   'emoji.grin': '微笑', 'emoji.joy': '笑哭', 'emoji.like': '赞', 'emoji.heart': '心',
   'emoji.zzz': '睡', 'emoji.other': '表情',
-  'chat.quoting': '回复 {name}', 'chat.quotingDeleted': '回复已删除的消息', 'chat.reply': '回复'
+  'chat.quoting': '回复 {name}', 'chat.quotingDeleted': '回复已删除的消息', 'chat.reply': '回复',
+  'chat.edit': '编辑', 'chat.editing': '编辑消息', 'chat.save': '保存', 'chat.edited': '已编辑',
+  'chat.recall': '撤回', 'chat.confirmRecall': '确认撤回', 'chat.deleted': '消息已删除',
+  'chat.recallError': '撤回失败，请重试', 'chat.editError': '编辑失败，请重试',
+  'chat.actionExpired': '消息已超过可编辑或撤回的时间', 'chat.actionForbidden': '没有权限操作这条消息',
+  'chat.messageGone': '消息不存在或已被删除', 'chat.actionUnsupported': '这条消息不支持该操作',
+  'index.loading': '正在加载…'
 }
 fmt.setTranslator((key) => STRINGS[key] || key)
 const page = Object.assign(ctx.page, ctx.page.private, {
@@ -607,3 +619,201 @@ assert.ok(restoreScrolls.includes(137), 'the saved scroll offset is reapplied')
 assert.equal(restoreShared.chatSnapshot, null, 'the snapshot is consumed once')
 assert.equal(Array.from(restoreTimers.values()).some((timer) => timer.delay === 15000), true, 'polling resumes')
 console.log('  ok   a replace-fallback chat restores the snapshot rows and scroll offset without reloading')
+
+// ------------------------------------------------------- recall and edit
+const ownRaw = {
+  id: 400,
+  actorId: 'alice',
+  actorDisplayName: 'Alice',
+  message: '👍 原句',
+  timestamp: 100,
+  messageType: 'comment',
+  isReplyable: true
+}
+const resetMain = () => {
+  page.onHide()
+  page.visible = true
+  page.initialised = true
+  page.browsingHistory = false
+  page.editing = false
+  page.editId = 0
+  page.deleting = false
+  page.sending = false
+  page.receiving = false
+  page.reacting = false
+  page.error = ''
+  page.closeActions()
+  page.setDraft('')
+  page.messages = []
+  page.draftBeforeEdit = ''
+  page.scrollBeforeEdit = 0
+  page.forwardCursor = 0
+}
+
+resetMain()
+const ownView = page.toView(ownRaw)
+assert.equal(ownView.mine, true)
+assert.equal(ownView.editable, true)
+assert.equal(ownView.deletable, true)
+assert.equal(ownView.editText, '👍 原句', 'editing keeps the raw codepoints, not the rendered emoji name')
+assert.equal(ownView.text, '[赞] 原句')
+assert.equal(ownView.edited, false)
+for (const [label, raw] of [
+  ['someone else', { ...ownRaw, actorId: 'bob', actorDisplayName: 'Bob' }],
+  ['a system row', { ...ownRaw, systemMessage: 'user_added' }],
+  ['a deleted row', { ...ownRaw, messageType: 'comment_deleted', message: '{}' }],
+  ['a rich-object share', { ...ownRaw, message: '{file}', messageParameters: { file: { name: 'a.pdf' } } }],
+  ['a message over the window', { ...ownRaw, message: 'x'.repeat(2001) }]
+]) {
+  const view = page.toView(raw)
+  assert.equal(view.editable, false, label + ' is not editable')
+}
+const otherView = page.toView({ ...ownRaw, actorId: 'bob', actorDisplayName: 'Bob' })
+assert.equal(otherView.deletable, false, 'only own messages can be recalled')
+const historyEdited = page.toView({ ...ownRaw, lastEditTimestamp: 195 })
+assert.equal(historyEdited.edited, true)
+assert.ok(historyEdited.meta.includes('已编辑'), 'edited messages carry a marker in the meta line')
+const historyDeleted = page.toView({ ...ownRaw, messageType: 'comment_deleted', message: '{}' })
+assert.equal(historyDeleted.text, '消息已删除')
+assert.equal(historyDeleted.editable, false)
+assert.equal(historyDeleted.deletable, false)
+assert.equal(historyDeleted.replyable, false)
+assert.equal(historyDeleted.reactable, false)
+assert.equal(historyDeleted.showRead, false, 'deleted own rows never show the read marker')
+assert.equal(page.actionError({ status: 400, message: 'Bad Request' }, 'chat.editError'), '消息已超过可编辑或撤回的时间')
+assert.equal(page.actionError({ status: 405, message: 'Method Not Allowed' }, 'chat.recallError'), '这条消息不支持该操作')
+assert.equal(page.actionError(new Error('offline'), 'chat.editError'), 'offline')
+console.log('  ok   own plain messages expose edit/recall; rich, deleted and foreign rows do not')
+
+resetMain()
+page.messages = [page.toView(ownRaw)]
+page.lastScrollY = 42
+page.setDraft('原来的草稿')
+page.selectMessage(400)
+assert.equal(page.actionId, 400)
+assert.equal(page.actionEditable, true)
+assert.equal(page.actionDeletable, true)
+page.editSelection()
+assert.equal(page.actionId, 0, 'choosing edit closes the action bar')
+assert.equal(page.editing, true)
+assert.equal(page.editId, 400)
+assert.equal(page.replyId, 0)
+assert.equal(page.draft, '👍 原句')
+assert.equal(page.draftBeforeEdit, '原来的草稿')
+assert.ok(page.draftView.includes('[赞] 原句'), 'the composer preview names emoji while the draft keeps the source')
+page.setDraft('改后的内容')
+const beforeEdit = edits.length
+const saving = page.send()
+assert.equal(edits.length, beforeEdit + 1)
+assert.deepEqual(edits.at(-1).args, ['tokA', 400, '改后的内容'])
+assert.equal(page.send(), undefined, 'a second tap is ignored while saving')
+edits.at(-1).resolve({
+  id: 500,
+  systemMessage: 'message_edited',
+  parent: { ...ownRaw, message: '改后的内容', lastEditTimestamp: 1700000000 }
+})
+await saving
+const editedRow = page.messages.find((row) => row.id === 400)
+assert.equal(editedRow.text, '改后的内容')
+assert.equal(editedRow.edited, true)
+assert.ok(editedRow.meta.includes('已编辑'))
+assert.equal(page.editing, false)
+assert.equal(page.editId, 0)
+assert.equal(page.draft, '')
+assert.equal(page.messages.length, 1, 'an edit updates the row instead of inserting the system event')
+assert.equal(scrollOffsets.at(-1), 42, 'finishing an edit returns to the pre-edit scroll offset')
+console.log('  ok   editing prefills the raw message, saves through PUT, and updates the row in place')
+
+resetMain()
+page.messages = [page.toView({ ...ownRaw, id: 401, message: '原文' })]
+page.lastScrollY = 77
+page.setDraft('要保留的草稿')
+page.selectMessage(401)
+page.editSelection()
+assert.equal(page.draft, '原文')
+page.setDraft('改了一半')
+const failingEdit = page.send()
+edits.at(-1).reject(new Error('offline'))
+await failingEdit
+assert.equal(page.editing, true, 'a failed edit keeps the composer open')
+assert.equal(page.editId, 401)
+assert.equal(page.draft, '改了一半', 'a failed edit keeps the draft for retry')
+assert.equal(page.messages[0].text, '原文', 'the row is untouched when the edit fails')
+assert.equal(toasts.at(-1), 'offline')
+page.stopEdit()
+assert.equal(page.editing, false)
+assert.equal(page.editId, 0)
+assert.equal(page.draft, '要保留的草稿', 'canceling an edit restores the pre-edit draft')
+assert.equal(scrollOffsets.at(-1), 77, 'canceling an edit restores the pre-edit scroll offset')
+console.log('  ok   a failed edit is retryable and canceling restores the draft and scroll position')
+
+resetMain()
+page.messages = [page.toView(ownRaw)]
+page.selectMessage(400)
+const beforeDelete = deletes.length
+assert.equal(page.deleteSelection(), undefined, 'recall needs the confirmation tap first')
+assert.equal(deletes.length, beforeDelete)
+page.armDelete()
+assert.equal(page.actionConfirmDelete, true)
+assert.equal(page.actionId, 400)
+const recalling = page.deleteSelection()
+assert.equal(deletes.length, beforeDelete + 1)
+assert.deepEqual(deletes.at(-1).args, ['tokA', 400])
+assert.equal(page.actionId, 0, 'sending the recall closes the action bar')
+deletes.at(-1).resolve({
+  id: 501,
+  systemMessage: 'message_deleted',
+  parent: { ...ownRaw, messageType: 'comment_deleted', message: '{}' }
+})
+await recalling
+const recalledRow = page.messages.find((row) => row.id === 400)
+assert.equal(recalledRow.text, '消息已删除')
+assert.equal(recalledRow.editable, false)
+assert.equal(recalledRow.deletable, false)
+assert.equal(recalledRow.reactable, false)
+assert.equal(recalledRow.replyable, false)
+assert.equal(recalledRow.reactionSummary, '')
+assert.equal(page.messages.length, 1, 'recall keeps a deleted placeholder instead of adding an event row')
+assert.equal(page.deleting, false)
+console.log('  ok   recall requires a confirmation tap, then replaces the row with the deleted placeholder')
+
+resetMain()
+page.messages = [page.toView(ownRaw)]
+page.selectMessage(400)
+page.armDelete()
+const failingDelete = page.deleteSelection()
+deletes.at(-1).reject(new Error('read only'))
+await failingDelete
+assert.equal(page.messages[0].text, '[赞] 原句', 'a failed recall leaves the message untouched')
+assert.equal(page.messages[0].deletable, true)
+assert.equal(toasts.at(-1), 'read only')
+assert.equal(page.deleting, false)
+console.log('  ok   a failed recall surfaces the error and keeps the message')
+
+resetMain()
+page.messages = [
+  page.toView(ownRaw),
+  page.toView({ ...ownRaw, id: 402, message: '第二条' })
+]
+page.forwardCursor = 402
+page.selectMessage(402)
+const readsBeforeSync = read.length
+const syncing = page.pollOnce()
+requests.at(-1).resolve({
+  messages: [
+    { id: 600, systemMessage: 'message_edited', parent: { ...ownRaw, message: '同步改', lastEditTimestamp: 1700000001 } },
+    { id: 601, systemMessage: 'message_deleted', parent: { ...ownRaw, id: 402, messageType: 'comment_deleted' } }
+  ],
+  lastGiven: 601
+})
+await syncing
+assert.deepEqual(current(), [400, 402], 'edit/delete events do not occupy timeline rows')
+const syncedEdit = page.messages.find((row) => row.id === 400)
+assert.equal(syncedEdit.text, '同步改')
+assert.equal(syncedEdit.edited, true)
+assert.ok(syncedEdit.meta.includes('已编辑'))
+assert.equal(page.messages.find((row) => row.id === 402).text, '消息已删除')
+assert.equal(read.length, readsBeforeSync, 'edit/delete events do not advance the read marker')
+assert.equal(page.forwardCursor, 601)
+assert.equal(page.actionId, 0, 'polling a deletion closes the action bar for that row')
+console.log('  ok   polled edit/delete events update existing rows without inserting events or advancing read state')

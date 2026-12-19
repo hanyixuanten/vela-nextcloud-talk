@@ -9,6 +9,8 @@
 //   conversations  GET    /ocs/v2.php/apps/spreed/api/v4/room
 //   messages       GET    /ocs/v2.php/apps/spreed/api/v1/chat/{token}
 //   send message   POST   /ocs/v2.php/apps/spreed/api/v1/chat/{token}
+//   edit message   PUT    /ocs/v2.php/apps/spreed/api/v1/chat/{token}/{messageId}
+//   recall message DELETE /ocs/v2.php/apps/spreed/api/v1/chat/{token}/{messageId}
 //   reaction       POST/DELETE /ocs/v2.php/apps/spreed/api/v1/reaction/{token}/{messageId}
 //   read marker    POST   /ocs/v2.php/apps/spreed/api/v1/chat/{token}/read
 //   current user   GET    /ocs/v2.php/cloud/user
@@ -696,6 +698,32 @@ function sendMessage(token, text, replyTo) {
   }).then((res) => res.data)
 }
 
+/**
+ * Replace the text of an existing message. Talk answers with a system event
+ * whose `parent` is the edited message; callers should update that row rather
+ * than displaying the event itself. The server enforces ownership and the
+ * edit window (24 hours by default).
+ */
+function editMessage(token, messageId, text) {
+  return request({
+    path: TALK_V1 + '/chat/' + encodeURIComponent(token) + '/' + encodeURIComponent(messageId),
+    method: 'PUT',
+    body: { message: text }
+  }).then((res) => res.data)
+}
+
+/**
+ * Recall (delete) a message for everyone. Talk answers with a system event
+ * whose `parent` is the deleted message placeholder; callers should replace
+ * that row rather than displaying the event itself.
+ */
+function deleteMessage(token, messageId) {
+  return request({
+    path: TALK_V1 + '/chat/' + encodeURIComponent(token) + '/' + encodeURIComponent(messageId),
+    method: 'DELETE'
+  }).then((res) => res.data)
+}
+
 /** Add or remove the current user's reaction. Resolves with emoji counts, or null if unavailable. */
 function setReaction(token, messageId, reaction, active) {
   const path = TALK_V1 + '/reaction/' + encodeURIComponent(token) + '/' + encodeURIComponent(messageId)
@@ -743,6 +771,8 @@ export default {
   joinPublicRoom,
   getMessages,
   sendMessage,
+  editMessage,
+  deleteMessage,
   setReaction,
   markRead,
   REQUEST_TIMEOUT_MS

@@ -108,7 +108,19 @@
     "empty": "No messages yet",
     "errtoken": "Missing conversation token",
     "backfailed": "Couldn't go back, please try again",
-    "more": "Show all ›"
+    "more": "Show all ›",
+    "edit": "Edit",
+    "editing": "Edit message",
+    "save": "Save",
+    "edited": "Edited",
+    "recall": "Recall",
+    "confirmRecall": "Confirm recall",
+    "recallError": "Couldn't recall the message, try again",
+    "editError": "Couldn't save the edit, try again",
+    "actionExpired": "This message is too old to edit or recall",
+    "actionForbidden": "You don't have permission to change this message",
+    "messageGone": "The message no longer exists",
+    "actionUnsupported": "This message can't be edited or recalled"
   },
   "emoji": {
     "grin": "Smile",

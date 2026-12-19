@@ -113,6 +113,7 @@ GET /ocs/v2.php/apps/spreed/api/v1/chat/{token}?lookIntoFuture=1&timeout=0&limit
 - `limit` 默认 12，可由设置 `pageSize` 改为 8/12/16/24（`chat.ux`）。
 - `lastCommonReadId`：客户端传入上次已知的共同已读 ID（首次显式传 0 表示需要该头）。响应头 `X-Chat-Last-Common-Read` 是所有读隐私为 public 的用户共同读到的最大消息 ID；需要服务端具备 `chat-read-status`，且本人读隐私不是 private，否则没有该头。`api.getMessages()` 把它解析成整数，缺失返回 `null`。聊天页据此给自己消息标「已读/未读」；标准 API 没有逐人已读名单。
 - 回应变化可能随向前轮询返回为 `messageType: "system"`、`systemMessage: "reaction"` / `"reaction_revoked"` / `"reaction_deleted"` 的记录。这些记录本身不作为普通消息展示；若带有原消息的 `parent` 快照，可据其 `id` 更新已加载消息的回应字段。推进游标仍以 `X-Chat-Last-Given` 为准，无需开启 `includeLastKnown`。
+- 编辑和撤回的变化同样以系统事件返回：`systemMessage: "message_edited"` / `"message_deleted"`，`parent` 是修改后或删除后的原消息快照。它们和回应事件一样不占时间线行、不用于推进已读标记，只更新窗口中已有的原消息；历史重新加载时原消息本身已带新内容或 `messageType: "comment_deleted"`。
 
 ### 发送消息
 
@@ -126,6 +127,23 @@ POST /ocs/v2.php/apps/spreed/api/v1/chat/{token}
 成功返回 `201`，`ocs.data` 是新建消息对象（含 `id`、`timestamp`），可以直接上屏，不必重新拉列表。回复的发送结果和后续拉取都可以带 `parent`：正常情况下是被回复的完整消息对象，但不再嵌套 `parent`；拉取时如果原消息已删除，可以收到 `{ "id": 12345, "deleted": true }`。普通消息没有 `parent`。
 
 兼容性：上游从 Talk 8.0 开始提供 [`chat-replies`](https://nextcloud-talk.readthedocs.io/en/stable/capabilities/#80) capability，消息上的 `isReplyable` 标明是否可回复。本应用已使用 Talk 12.0 引入的 `conversation-v4`，无需更换聊天端点；普通发送不依赖回复能力。参见上游[发送消息](https://nextcloud-talk.readthedocs.io/en/stable/chat/#sending-a-new-chat-message)和[父消息结构](https://nextcloud-talk.readthedocs.io/en/stable/chat/#parent-data)。
+
+### 编辑消息
+
+```
+PUT /ocs/v2.php/apps/spreed/api/v1/chat/{token}/{messageId}
+{ "message": "修改后的内容" }
+```
+
+需要服务端提供 `edit-messages` capability（Talk 19+）。默认只能编辑自己的消息，且在发送后 24 小时内（note-to-self 会话可无限编辑，版主编辑他人消息由服务端配置决定）；只支持普通消息和文件分享的说明文字。成功返回 `200` / `202`，`ocs.data` 是一条 `systemMessage: "message_edited"` 的系统消息，其 `parent` 是修改后的完整消息。客户端用 `parent` 原地更新原行，不把系统消息插入列表；消息上的 `lastEditTimestamp` 用来显示「已编辑」。失败：`400` 超过编辑时限或参数错误、`403` 无权限或会话只读、`404` 消息不存在、`405` 不是可编辑的消息。
+
+### 撤回（删除）消息
+
+```
+DELETE /ocs/v2.php/apps/spreed/api/v1/chat/{token}/{messageId}
+```
+
+需要 `delete-messages` capability（Talk 11.1+）。默认自己的消息可在 6 小时内撤回（服务端启用 `delete-messages-unlimited` 则不限时），版主可撤回他人消息的规则由服务端决定。成功返回 `200` / `202`，`ocs.data` 是一条 `systemMessage: "message_deleted"` 的系统消息，`parent` 是 `messageType: "comment_deleted"` 的已删除消息；客户端用它在原位置显示「消息已删除」占位，而不是新增事件行。失败：`400` 超过撤回时限、`403` 无权限、`404` 消息不存在、`405` 不是普通消息。
 
 ### 添加 / 撤销消息回应
 
@@ -164,6 +182,7 @@ POST /ocs/v2.php/apps/spreed/api/v1/chat/{token}/read
 | 412 | 会话尚未开放（等待室） | 等待室开启且非主持人 |
 | 413 | 消息过长 | 超过 `chat.max-length`（默认 32000） |
 | 429 | 操作过于频繁，请稍后再试 | 访客提及频率限制 |
+| 405 | 这条消息不支持该操作 | 编辑/撤回作用在系统消息或其他非普通消息上 |
 | 5xx | 服务器错误（状态码） | 反向代理 / PHP 超时 |
 | — | 网络请求失败：… | `fetch` 的 `fail` 回调，DNS、证书、代理 |
 
@@ -182,6 +201,8 @@ POST /ocs/v2.php/apps/spreed/api/v1/chat/{token}/read
 | `messageType` | `comment` / `comment_deleted` / `system` / `command` |
 | `isReplyable` | 服务器标记此消息是否可回复 |
 | `parent` | 可选的被回复消息对象，或已删除标记 `{ id, deleted: true }` |
+| `lastEditTimestamp` | 可选；最近一次编辑的 unix 时间，只有实际编辑过且服务端支持 `edit-messages` 时才有 |
+| `lastEditActorId` / `lastEditActorDisplayName` | 可选；最近一次编辑者，用于服务端审计，手表只显示「已编辑」 |
 | `reactions` | 可选的「表情 → 总回应数」映射 |
 | `reactionsSelf` | 可选的当前用户已回应的表情数组；未回应时可能不返回 |
 

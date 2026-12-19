@@ -108,7 +108,19 @@
     "empty": "还没有消息",
     "errtoken": "会话参数缺失",
     "backfailed": "返回失败，请重试",
-    "more": "展开全文 ›"
+    "more": "展开全文 ›",
+    "edit": "编辑",
+    "editing": "编辑消息",
+    "save": "保存",
+    "edited": "已编辑",
+    "recall": "撤回",
+    "confirmRecall": "确认撤回",
+    "recallError": "撤回失败，请重试",
+    "editError": "编辑失败，请重试",
+    "actionExpired": "消息已超过可编辑或撤回的时间",
+    "actionForbidden": "没有权限操作这条消息",
+    "messageGone": "消息不存在或已被删除",
+    "actionUnsupported": "这条消息不支持该操作"
   },
   "emoji": {
     "grin": "微笑",
