@@ -163,7 +163,7 @@ pub fn build(state: &State) -> Element {
         .bg("#1F252C")
         .text_color(TEXT)
         .on(Event::Click, EV_LAUNCH);
-    if send_disabled {
+    if sending {
         launch = launch.disabled();
     }
     form = form.child(launch);
