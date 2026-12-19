@@ -20,14 +20,26 @@ let saveFails = false
 let validate
 const keepAwake = []
 const state = { settings: { user: 'previous' } }
+// The real store persists across pages; state.js is a per-page copy, so the
+// page must load what is on disk before merging a new mode into it.
+let stored = { user: 'previous' }
 const page = runInNewContext('(' + script.trim() + ')', {
   protocol, state, console, ROUTE,
   interconnect: { instance: () => connect },
-  api: { getCurrentUser: (settings) => validate(settings), configure() {} },
+  api: {
+    setTranslator() {},
+    getCurrentUser: (settings) => validate(settings),
+    configure() {},
+    joinPublicRoom: async () => ({ name: 'room', actorId: 'actor' }),
+    getSession: () => ({ actorId: 'actor', cookies: '' })
+  },
   store: {
+    load: async () => stored,
+    isConfigured: (settings) => Boolean(settings && settings.baseUrl && settings.user && settings.appPassword),
     save: async (settings) => {
       saves++
       if (saveFails) throw new Error('storage write failed, code=13900001')
+      stored = settings
       return settings
     }
   },
@@ -127,3 +139,27 @@ assert.deepEqual(replies[3].data, {
 assert.deepEqual(keepAwake, [true, false], 'the screen is released on a failed write too')
 page.onDestroy()
 console.log('  ok   a failed write reports the storage error instead of claiming a save')
+
+// A public-room handoff must merge into the stored account, not replace it:
+// setup's own copy of state.js is a fresh empty object on entry, so reading
+// `state.settings` here would drop the account on disk.
+keepAwake.length = 0
+saveFails = false
+page.onShow()
+validate = async () => { throw new Error('public mode joins, it does not call getCurrentUser') }
+connect.onmessage({
+  data: JSON.stringify({
+    v: 2, kind: 'credentials', request_id: 'pub', mode: 'public',
+    base_url: 'https://cloud.example.com', room_token: 'abc123',
+    room_password: '', display_name: '小明'
+  })
+})
+await setImmediate()
+await setImmediate()
+assert.equal(stored.mode, 'public')
+assert.equal(stored.roomToken, 'abc123')
+assert.equal(stored.user, 'alice', 'a public handoff must not wipe the saved account')
+assert.equal(stored.appPassword, 'test', 'the app password stays on disk for a switch back')
+assert.equal(stored.displayName, 'Alice')
+page.onDestroy()
+console.log('  ok   a public handoff merges into the stored account instead of wiping it')

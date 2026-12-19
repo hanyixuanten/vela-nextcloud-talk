@@ -169,6 +169,7 @@ export default {
   },
 
   onInit() {
+    if (typeof api.setTranslator === 'function') api.setTranslator((key) => this.$t(key))
     // A settings row can send the user straight to the tab it wants to edit.
     const shared = sharedOf(this, state)
     const pending = shared && shared.pendingMode

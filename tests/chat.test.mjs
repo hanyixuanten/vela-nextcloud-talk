@@ -145,7 +145,12 @@ const tick = () => {
   fn()
 }
 
+// Each page is its own bundle: app.ux's setTranslator cannot reach this page's
+// copy of format.js, so onInit has to wire it.
+fmt.setTranslator((key) => key)
 page.onInit()
+assert.equal(fmt.renderMessage({ message: '👍', messageParameters: {} }), '[赞]',
+  'the chat page wires its own format translator')
 page.onShow()
 await setImmediate()
 assert.equal(requests[0].query.limit, 12)

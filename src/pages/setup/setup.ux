@@ -52,6 +52,16 @@ export default {
     this.link = null
     this.busy = false
     this.exitTimer = null
+    if (typeof api.setTranslator === 'function') api.setTranslator((key) => this.$t(key))
+    // `state` is per-page, so setup's copy starts empty on entry. Read what is
+    // actually stored so goBack() can tell whether this watch is configured and
+    // a handoff never merges into a blank object.
+    if (typeof store.load === 'function') {
+      store.load().then((settings) => {
+        state.settings = settings
+        state.ready = store.isConfigured(settings)
+      }).catch(() => {})
+    }
     this.setWaiting()
   },
 
@@ -158,63 +168,76 @@ export default {
     this.statusText = this.publicMode ? this.$t('setup.joining') : this.$t('setup.verifying')
     this.statusClass = 'status-waiting'
 
-    const previous = state.settings || {}
-    // Only the fields of the mode that was just sent: a phone that configures a
-    // public conversation must not wipe a working account, and the other way
-    // round the account stays ready for a switch back.
-    const patch = this.publicMode
-      ? {
-          mode: 'public',
-          baseUrl: config.baseUrl,
-          roomToken: config.roomToken,
-          roomPassword: config.roomPassword,
-          roomDisplayName: config.roomDisplayName
+    // `state` is a per-page copy and may be empty on entry: read the stored
+    // settings first, or configuring one mode would wipe the other (and the
+    // saved account) instead of merging into it.
+    const loadPrevious = typeof store.load === 'function'
+      ? store.load().catch(() => state.settings || {})
+      : Promise.resolve(state.settings || {})
+    loadPrevious.then((previous) => {
+      // Only the fields of the mode that was just sent: a phone that configures a
+      // public conversation must not wipe a working account, and the other way
+      // round the account stays ready for a switch back.
+      const patch = this.publicMode
+        ? {
+            mode: 'public',
+            baseUrl: config.baseUrl,
+            roomToken: config.roomToken,
+            roomPassword: config.roomPassword,
+            roomDisplayName: config.roomDisplayName
+          }
+        : {
+            mode: 'account',
+            baseUrl: config.baseUrl,
+            user: config.user,
+            appPassword: config.appPassword
+          }
+      const candidate = Object.assign({}, previous, patch)
+      if (this.publicMode) {
+        // The guest session belongs to one conversation; a different room must
+        // not inherit its cookies or actor id.
+        const sameRoom = String(previous.baseUrl || '').replace(/\/+$/, '') === config.baseUrl &&
+          String(previous.roomToken || '').toLowerCase() === config.roomToken
+        if (!sameRoom) {
+          candidate.roomName = ''
+          candidate.roomActorId = ''
+          candidate.sessionCookies = ''
         }
-      : {
-          mode: 'account',
-          baseUrl: config.baseUrl,
-          user: config.user,
-          appPassword: config.appPassword
-        }
-    const candidate = Object.assign({}, previous, patch)
-    if (this.publicMode) {
-      // The guest session belongs to one conversation; a different room must
-      // not inherit its cookies or actor id.
-      const sameRoom = String(previous.baseUrl || '').replace(/\/+$/, '') === config.baseUrl &&
-        String(previous.roomToken || '').toLowerCase() === config.roomToken
-      if (!sameRoom) {
-        candidate.roomName = ''
-        candidate.roomActorId = ''
-        candidate.sessionCookies = ''
+      } else if (previous.baseUrl !== candidate.baseUrl || previous.user !== candidate.user) {
+        // The stored display name belongs to whichever account was configured
+        // before it; a different identity must not inherit it if validation fails.
+        candidate.displayName = ''
       }
-    } else if (previous.baseUrl !== candidate.baseUrl || previous.user !== candidate.user) {
-      // The stored display name belongs to whichever account was configured
-      // before it; a different identity must not inherit it if validation fails.
-      candidate.displayName = ''
-    }
 
-    // Write first, validate second. The app password was typed once on the
-    // phone: a 20 s timeout on the watch network, a rejected password or the
-    // user leaving this page must not throw it away. Validation only supplies
-    // the display name, so its answer never decides whether input is kept.
-    store.save(candidate).then(
-      (saved) => {
-        state.settings = saved
-        state.ready = true
-        api.configure(saved)
-        // Leaving the page ends the report, not the save that already happened.
-        if (this.link !== link) return
-        this.verify(link, requestId, saved)
-      },
-      (err) => {
-        // Nothing reached storage, so claiming "saved" here would be a lie.
-        this.finish()
-        const message = (err && err.message) || this.$t('setup.failed')
-        if (this.link !== link) return
-        this.setError(message)
-        this.reply(link, { ok: false, requestId, message })
-      }
-    )
+      // Write first, validate second. The app password was typed once on the
+      // phone: a 20 s timeout on the watch network, a rejected password or the
+      // user leaving this page must not throw it away. Validation only supplies
+      // the display name, so its answer never decides whether input is kept.
+      return store.save(candidate).then(
+        (saved) => {
+          state.settings = saved
+          state.ready = true
+          api.configure(saved)
+          // Leaving the page ends the report, not the save that already happened.
+          if (this.link !== link) return
+          this.verify(link, requestId, saved)
+        },
+        (err) => {
+          // Nothing reached storage, so claiming "saved" here would be a lie.
+          this.finish()
+          const message = (err && err.message) || this.$t('setup.failed')
+          if (this.link !== link) return
+          this.setError(message)
+          this.reply(link, { ok: false, requestId, message })
+        }
+      )
+    }).catch((err) => {
+      this.finish()
+      const message = (err && err.message) || this.$t('setup.failed')
+      if (this.link !== link) return
+      this.setError(message)
+      this.reply(link, { ok: false, requestId, message })
+    })
   },
 
   verify(link, requestId, saved) {

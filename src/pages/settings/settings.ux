@@ -72,6 +72,7 @@ export default {
   },
 
   onInit() {
+    if (typeof api.setTranslator === 'function') api.setTranslator((key) => this.$t(key))
     store.load().then((settings) => {
       state.settings = settings
       state.ready = store.isConfigured(settings)
@@ -214,8 +215,11 @@ export default {
     store.clearAll().then(() => {
       state.settings = store.DEFAULT_SETTINGS
       state.ready = false
-      state.rooms = []
-      state.activeRoom = null
+      const shared = sharedOf(this, state)
+      if (shared) {
+        shared.rooms = []
+        shared.activeRoom = null
+      }
       api.configure({})
       prompt.showToast({ message: this.$t('settings.cleared'), duration: 1500 })
       // Back to the "no account" state, which starts at the setup page.

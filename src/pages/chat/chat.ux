@@ -360,18 +360,23 @@ export default {
   },
 
   onInit() {
+    // Each page is its own webpack entry, so app.ux's setTranslator() only
+    // reaches app.ux's copy of api/format. Wire this bundle's copies here.
+    if (typeof api.setTranslator === 'function') api.setTranslator((key) => this.$t(key))
+    if (typeof fmt.setTranslator === 'function') fmt.setTranslator((key) => this.$t(key))
     // Router params land on `protected`; the app-level object is the fallback for
     // when they do not arrive (see pages/index.openRoom). It is cleared right
     // away so a later entry without params cannot show a stale room.
     const shared = sharedOf(this, state)
-    const pending = (shared && shared.pendingRoom) || state.activeRoom || {}
+    const pending = (shared && shared.pendingRoom) || (shared && shared.activeRoom) || {}
     if (shared && shared.pendingRoom) shared.pendingRoom = null
     this.token = this.token || pending.token || ''
     this.title = this.name || pending.name || 'Talk'
-    // pages/index passes the whole card (state.activeRoom) and only token/name
+    // pages/index passes the whole card (shared.activeRoom) and only token/name
     // through router params. `pendingRoom` normally carries the count too; the
     // card is the fallback for an entry that did not.
-    const card = state.activeRoom && state.activeRoom.token === this.token ? state.activeRoom : {}
+    const activeRoom = shared && shared.activeRoom
+    const card = activeRoom && activeRoom.token === this.token ? activeRoom : {}
     this.unread = Math.max(0, Number(pending.unread || card.unread || 0) || 0)
     this.commonReadId = Math.max(0, Number(pending.lastCommonRead || card.lastCommonRead || 0) || 0)
     this.commonReadKnown = false
@@ -525,10 +530,11 @@ export default {
    */
   clearUnread() {
     this.unread = 0
-    const active = state.activeRoom
+    const shared = sharedOf(this, state)
+    const active = shared && shared.activeRoom
     if (active && active.token === this.token) active.unread = 0
-    if (Array.isArray(state.rooms)) {
-      state.rooms.forEach((room) => {
+    if (shared && Array.isArray(shared.rooms)) {
+      shared.rooms.forEach((room) => {
         if (room && room.token === this.token) room.unread = 0
       })
     }

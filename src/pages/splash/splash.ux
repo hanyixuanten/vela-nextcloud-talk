@@ -46,6 +46,7 @@ export default {
   },
 
   onShow() {
+    if (typeof api.setTranslator === 'function') api.setTranslator((key) => this.$t(key))
     this.gate()
   },
 

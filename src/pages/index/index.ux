@@ -90,6 +90,9 @@ export default {
   },
 
   onInit() {
+    // Wire this page bundle's own copies of api/format (see pages/chat).
+    if (typeof api.setTranslator === 'function') api.setTranslator((key) => this.$t(key))
+    if (typeof fmt.setTranslator === 'function') fmt.setTranslator((key) => this.$t(key))
     // Token of the fetch in flight. A tap must always be able to start a new
     // one (see refresh()); the token is what keeps a late answer from a
     // superseded request from overwriting a newer list.
@@ -196,7 +199,10 @@ export default {
       .then((rooms) => {
         if (!current()) return
         this.rooms = rooms.map((room) => this.toView(room))
-        state.rooms = this.rooms
+        // Cross-page state lives on the app instance, not this page's module
+        // copy (see common/scripts/state.js).
+        const shared = sharedOf(this, state)
+        if (shared) shared.rooms = this.rooms
         this.statusLine = this.publicMode
           ? this.$t('index.joined').replace('{name}', this.rooms.length ? this.rooms[0].name : '')
           : this.$t('index.updated').replace('{n}', this.rooms.length)
@@ -258,12 +264,12 @@ export default {
   openRoom(index) {
     const room = this.rooms[index]
     if (!room) return
-    state.activeRoom = room
+    const shared = sharedOf(this, state)
+    if (shared) shared.activeRoom = room
     // Router params are the real channel (pages/chat declares `token`/`name` in
     // `protected`). The app-level object is only a safety net for the case where
     // params do not arrive; pages/chat clears it after reading, so a stale room
     // can never leak into the next one.
-    const shared = sharedOf(this, state)
     // `unread` rides along for the chat header (see pages/chat.clearUnread).
     if (shared && shared !== state) {
       shared.pendingRoom = {
