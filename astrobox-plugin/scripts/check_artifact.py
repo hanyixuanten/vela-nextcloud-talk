@@ -219,10 +219,6 @@ def check(path, report):
         elif api_level == 2:
             report.note("api_level 2 runs on AstroBox >= 2.0.0")
 
-        if "additional_files" in manifest and not manifest["additional_files"]:
-            report.warn("additional_files is an empty list; omit the key instead")
-
-
 def main():
     default = Path(__file__).resolve().parent.parent / "dist"
     candidates = sorted(default.glob("*.abp"))

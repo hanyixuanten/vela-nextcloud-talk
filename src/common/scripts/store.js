@@ -10,12 +10,12 @@ import storage from '@system.storage'
 
 const KEY_SETTINGS = 'nctalk.settings'
 
-export const DEFAULT_PAGE_SIZE = 12
+const DEFAULT_PAGE_SIZE = 12
 // White-listed so a hand-edited/corrupt value cannot ask the server for 200
 // messages or make the watch hold an unbounded window.
-export const PAGE_SIZE_OPTIONS = [8, 12, 16, 24]
+const PAGE_SIZE_OPTIONS = [8, 12, 16, 24]
 
-export const DEFAULT_SETTINGS = {
+const DEFAULT_SETTINGS = {
   // Two ways into the same app:
   //   account — Nextcloud account + app password (HTTP Basic)
   //   public  — a public conversation joined as a guest (link + optional

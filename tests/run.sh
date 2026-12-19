@@ -23,6 +23,8 @@ mkdir -p "$BUILD"
 
 sed -e "s#from '@system.fetch'#from './fetch-double.mjs'#" \
     -e "s#from './base64'#from './base64.mjs'#" \
+    -e "s#from './modes'#from './modes.mjs'#" \
+    -e "s#from './translator'#from './translator.mjs'#" \
     -e "s#from './store'#from './store.mjs'#" \
     "$ROOT/src/common/scripts/api.js" > "$BUILD/api.mjs"
 sed -e "s#from '@system.storage'#from './storage-double.mjs'#" \
@@ -32,14 +34,17 @@ sed -e "s#from '@system.fetch'#from './fetch-double.mjs'#" \
     "$ROOT/src/common/scripts/network.js" > "$BUILD/network.mjs"
 cp "$ROOT/src/common/scripts/base64.js" "$BUILD/base64.mjs"
 sed -e "s#from './emoji'#from './emoji.mjs'#" \
+    -e "s#from './translator'#from './translator.mjs'#" \
     "$ROOT/src/common/scripts/format.js" > "$BUILD/format.mjs"
 cp "$ROOT/src/common/scripts/emoji.js" "$BUILD/emoji.mjs"
+cp "$ROOT/src/common/scripts/translator.js" "$BUILD/translator.mjs"
 cp "$ROOT/src/common/scripts/roomlink.js" "$BUILD/roomlink.mjs"
 sed -e "s#from './roomlink'#from './roomlink.mjs'#" \
+    -e "s#from './modes'#from './modes.mjs'#" \
     "$ROOT/src/common/scripts/protocol.js" > "$BUILD/protocol.mjs"
 cp "$ROOT/src/common/scripts/launch.js" "$BUILD/launch.mjs"
 cp "$ROOT/src/common/scripts/textlayout.js" "$BUILD/textlayout.mjs"
-cp "$ROOT/src/common/scripts/shared.js" "$BUILD/shared.mjs"
+cp "$ROOT/src/common/scripts/modes.js" "$BUILD/modes.mjs"
 cp "$ROOT/tests/fetch-double.mjs" "$BUILD/fetch-double.mjs"
 cp "$ROOT/tests/storage-double.mjs" "$BUILD/storage-double.mjs"
 cp "$ROOT/tests/network-double.mjs" "$BUILD/network-double.mjs"

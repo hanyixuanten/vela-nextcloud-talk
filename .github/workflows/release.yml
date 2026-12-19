@@ -159,7 +159,7 @@ jobs:
           if [ -n "${HTTP_PROXY:-}" ]; then
             export http_proxy="$HTTP_PROXY" https_proxy="$HTTP_PROXY"
           fi
-          cargo test --locked --target x86_64-unknown-linux-gnu --test protocol
+          cargo test --locked --target x86_64-unknown-linux-gnu --test protocol --test v4
 
   # ----------------------------------------------------------------- s/rpk
   build-rpk:

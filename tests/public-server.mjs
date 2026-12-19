@@ -15,7 +15,7 @@
 import http from 'node:http'
 import crypto from 'node:crypto'
 
-export const ROOMS = {
+const ROOMS = {
   pubaaa: { token: 'pubaaa', displayName: '公开群', password: '', lastActivity: 300 },
   pubpass: { token: 'pubpass', displayName: '加密群', password: 'room-pass', lastActivity: 200 }
 }

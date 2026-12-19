@@ -11,13 +11,13 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 /// The two ways into the watch app. Everything the panel shows after the mode
 /// switch belongs to one of them, and `begin_send` builds a different message
 /// for each.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
     Account,
     Public,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub enum Status {
     Idle,
     Sending,

@@ -27,6 +27,7 @@ const BORDER: &str = "#2A3038";
 const FIELD_BG: &str = "#14181D";
 const ACCENT: &str = "#0082C9";
 pub const MULTIPLE_DEVICES: &str = "连接了多台设备：请断开其他设备，只保留要配置的手表。";
+pub const MULTIPLE_KNOWN: &str = "已配对的 {} 台设备都没有连接：只保留要配置的手表，再点「重新检测」。";
 
 pub fn build(state: &State) -> Element {
     let mut form = Element::new(ElementType::Div, None)
@@ -141,15 +142,14 @@ pub fn build(state: &State) -> Element {
     ));
 
     // A click re-enumerates devices, including a watch connected after render.
-    let send_disabled = matches!(state.status, Status::Sending);
     let mut button = Element::new(ElementType::Button, Some(button_caption(&state.status)))
         .width_full()
         .padding(12)
         .radius(8)
-        .bg(if send_disabled { "#2A3038" } else { ACCENT })
+        .bg(if sending { "#2A3038" } else { ACCENT })
         .text_color("#FFFFFF")
         .on(Event::Click, EV_SEND);
-    if send_disabled {
+    if sending {
         button = button.disabled();
     }
     form = form.child(button);
@@ -284,10 +284,7 @@ fn preflight_message(state: &State) -> Option<String> {
     }
     if state.addr.is_none() {
         if state.known_devices > 1 {
-            return Some(format!(
-                "已配对的 {} 台设备都没有连接：只保留要配置的手表，再点「重新检测」。",
-                state.known_devices
-            ));
+            return Some(MULTIPLE_KNOWN.replace("{}", &state.known_devices.to_string()));
         }
         if state.known_devices == 0 && state.connected_devices == 0 {
             return Some(

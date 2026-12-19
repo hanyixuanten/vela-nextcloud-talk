@@ -50,7 +50,7 @@ function reportFailure(action, target, err, failMessage, onFail) {
   }
 }
 
-export function navigate(vm, uri, params, failMessage, onFail) {
+function navigate(vm, uri, params, failMessage, onFail) {
   if (!vm || vm.navigating) return
   vm.navigating = true
   vm.leftPage = false
@@ -71,7 +71,7 @@ export function navigate(vm, uri, params, failMessage, onFail) {
  *
  * `leave(target, onFail)` is kept as a shorthand for `leave(target, null, onFail)`.
  */
-export function leave(target, params, onFail, failMessage) {
+function leave(target, params, onFail, failMessage) {
   if (typeof params === 'function') {
     failMessage = onFail
     onFail = params
@@ -99,7 +99,7 @@ export function leave(target, params, onFail, failMessage) {
  * Replace the whole stack with `target` after an auth/configuration flow. A
  * pushed settings -> login page must not remain behind the home page.
  */
-export function reset(target, params) {
+function reset(target, params) {
   setTimeout(() => {
     try {
       if (typeof router.clear === 'function') router.clear()

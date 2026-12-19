@@ -781,4 +781,4 @@ function getJapaneseCandidates(input, dictionary = {}, wordShard = null, wordKey
   }
 }
 
-export { createInputMethod, getJapaneseCandidates, getJapaneseWordKey, japaneseReadingToRomaji, normalizeJapaneseReading }
+export { createInputMethod, getJapaneseCandidates, getJapaneseWordKey }

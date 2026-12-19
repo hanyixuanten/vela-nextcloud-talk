@@ -18,6 +18,7 @@ import math
 import struct
 import zlib
 from pathlib import Path
+from pngutil import chunk
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "src" / "common" / "images" / "bg"
@@ -65,15 +66,6 @@ def render(layers):
             row.extend((min(255, int(r)), min(255, int(g)), min(255, int(b)), 255))
         rows.append(bytes(row))
     return b"".join(rows)
-
-
-def chunk(kind, payload):
-    body = kind + payload
-    return (
-        struct.pack(">I", len(payload))
-        + body
-        + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
-    )
 
 
 def write_png(path, raw):

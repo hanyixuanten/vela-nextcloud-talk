@@ -447,7 +447,7 @@ Vela 的 `fetch` 没有 cookie jar（只接受 `url/data/header/method/responseT
 
 面板复用键盘的盒子而不是挤进输入态那 150px：`position: absolute; left: 0; bottom: 0`，圆屏 `480×321`、矩形屏 `480×283`（255 键盘 + 28 候选行），与 `@components/InputMethod` 的根节点完全同一块区域，因此不需要动页面的高度预算。面板打开时键盘 `hide="{{!editing || emojiOpen}}"`，两者永远不同时出现。
 
-面板是 **4×4 手写的 16 个键**（四个 `.emoji-row`，每行四个 `.emoji-key`），不是 `for` 套 `for`：这块固件上两层 `for` 共用 `$idx`，内层不产出节点（见 §2）。插入走 `insertEmoji()` → `setDraft()`，和敲一个键是同一条路径，所以末尾 60 字预览、`DRAFT_VIEW_LIMIT` 截断和删除键的行为完全一致。
+面板是 **4 页 × 4 行 × 4 个手写键**（共 64 个表情，每页用 `emojiPage` 切换），不是 `for` 套 `for`：这块固件上两层 `for` 共用 `$idx`，内层不产出节点（见 §2）。插入走 `insertEmoji()` → `setDraft()`，和敲一个键是同一条路径，所以末尾 60 字预览、`DRAFT_VIEW_LIMIT` 截断和删除键的行为完全一致。
 
 **度量按码点算。** 旧实现用 `charCodeAt(0)` 判宽，emoji 在 UTF-16 里是两个单元，高代理被当成 1 单位——一行 15 个 emoji 会被算成 30 单位里的 15，实际宽度翻倍，气泡溢出。`textlayout.js` 的 `glyphCost()` 现在按 `codePointAt(0)` 取值：emoji 与 dingbat/箭头区记 2 单位，ZWJ（U+200D）和变体选择符（U+FE0F，`❤️` 的第二个码点）记 0。`splitRows()` / `countRows()` 都用它，所以「表情显示」和「表情发送」共用一套分行。
 

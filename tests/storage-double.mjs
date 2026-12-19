@@ -20,15 +20,15 @@ export function reset() {
   behaviour.clear = null
 }
 
-function dispatch(op, options, args) {
+function dispatch(op, options) {
   const handler = behaviour[op]
-  if (handler) return handler(options, args)
+  if (handler) return handler(options)
   options.success('')
 }
 
 export default {
   set(options) {
-    log.push({ op: 'set', key: options.key, chars: String(options.value || '').length })
+    log.push({ op: 'set', key: options.key })
     return dispatch('set', options)
   },
 

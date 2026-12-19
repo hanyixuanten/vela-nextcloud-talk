@@ -6,6 +6,7 @@
 // two directions apart: the draft / the server keep the emoji, the screen gets
 // 「[赞]」.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { EMOJI, labelKeyOf, renderText } from './.build/emoji.mjs'
 
 const NAMES = {
@@ -30,6 +31,22 @@ test('every emoji the sheet can send has a name', () => {
   assert.equal(new Set(EMOJI.map((entry) => entry.char)).size, EMOJI.length)
   assert.equal(labelKeyOf(''), '')
   assert.equal(labelKeyOf('a'), '')
+  assert.equal(EMOJI.length, 64, 'the sheet covers all 64 named emoji')
+  const chat = readFileSync(new URL('../src/pages/chat/chat.ux', import.meta.url), 'utf8')
+  for (const entry of EMOJI) {
+    assert.equal(labelKeyOf(entry.char), entry.key, `${entry.char} maps to ${entry.key}`)
+    assert.ok(chat.includes(`insertEmoji('${entry.char}')`), `${entry.char} is selectable in the sheet`)
+  }
+})
+
+test('every named emoji has a string in both locales', () => {
+  const zh = JSON.parse(readFileSync(new URL('../src/i18n/defaults.json', import.meta.url), 'utf8')).emoji
+  const en = JSON.parse(readFileSync(new URL('../src/i18n/en.json', import.meta.url), 'utf8')).emoji
+  for (const entry of EMOJI) {
+    const key = entry.key.replace('emoji.', '')
+    assert.ok(zh[key], `defaults.json missing ${entry.key}`)
+    assert.ok(en[key], `en.json missing ${entry.key}`)
+  }
 })
 
 test('a message is spelled out instead of drawn', () => {

@@ -28,10 +28,6 @@ export function scaleName(value) {
   return FONT_SCALES.indexOf(value) >= 0 ? value : 'normal'
 }
 
-export function fontSizeOf(value) {
-  return FONT_METRICS[scaleName(value)].size
-}
-
 /** CJK, kana, hangul and fullwidth forms are two latin units wide. */
 export function isWideChar(code) {
   return (
@@ -208,7 +204,6 @@ export default {
   FONT_SCALES,
   FONT_METRICS,
   scaleName,
-  fontSizeOf,
   isWideChar,
   glyphCost,
   splitRows,

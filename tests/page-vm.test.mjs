@@ -6,7 +6,6 @@
 // reported it.
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
 
 const root = new URL('../src/', import.meta.url)
 const pagesDir = new URL('pages/', root)

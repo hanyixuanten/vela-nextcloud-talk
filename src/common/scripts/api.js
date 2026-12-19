@@ -34,14 +34,13 @@
 import fetch from '@system.fetch'
 import base64Encode from './base64'
 import store from './store'
+import { MODE_ACCOUNT, MODE_PUBLIC } from './modes'
+import { setTranslator, translated } from './translator'
 
 const OCS = '/ocs/v2.php'
 const TALK_V1 = OCS + '/apps/spreed/api/v1'
 const TALK_V4 = OCS + '/apps/spreed/api/v4'
 const REQUEST_TIMEOUT_MS = 20000
-
-export const MODE_ACCOUNT = 'account'
-export const MODE_PUBLIC = 'public'
 
 // A guest session that died under us (server restart, expired cookie, cleared
 // session table) is recovered by joining again and replaying the request once.
@@ -231,17 +230,6 @@ function absorbCookies(headers) {
 /* ------------------------------------------------------------------ */
 /* translations and errors                                             */
 /* ------------------------------------------------------------------ */
-
-let translate = (key) => key
-
-function setTranslator(fn) {
-  if (typeof fn === 'function') translate = fn
-}
-
-function translated(key, fallback) {
-  const value = translate(key)
-  return !value || value === key ? fallback : value
-}
 
 function describeStatus(status) {
   if (status === 401) return translated('chat.unauthorized', '账号或应用密码错误')
@@ -744,12 +732,9 @@ function markRead(token, messageId) {
 }
 
 export default {
-  MODE_ACCOUNT,
-  MODE_PUBLIC,
   setTranslator,
   configure,
   isConfigured,
-  isPublicMode,
   getMode,
   getSession,
   getCurrentUser,

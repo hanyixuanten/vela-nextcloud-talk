@@ -147,33 +147,110 @@
 
     <!-- Emoji sheet: the same 480x321 box the keyboard occupies, drawn on top
          of it (both are absolute, and the keyboard is hidden while this is
-         open). Four rows of four hand-written keys rather than a `for` over a
-         grid: this firmware shares the `$idx` key between nested loops, so a
-         nested loop is the one thing that must not be used here. -->
+         open). Four pages of four rows of four hand-written keys rather than a
+         `for` over a grid: this firmware shares the `$idx` key between nested
+         loops, so a nested loop is the one thing that must not be used here. -->
     <div class="emoji-panel" if="{{editing && emojiOpen}}">
-      <div class="emoji-row">
+      <div class="emoji-row" if="{{emojiPage === 0}}">
         <div class="emoji-key" @click="insertEmoji('😀')"><text class="emoji-glyph">{{ emojiLabel('😀') }}</text></div>
         <div class="emoji-key" @click="insertEmoji('😂')"><text class="emoji-glyph">{{ emojiLabel('😂') }}</text></div>
         <div class="emoji-key" @click="insertEmoji('😅')"><text class="emoji-glyph">{{ emojiLabel('😅') }}</text></div>
         <div class="emoji-key" @click="insertEmoji('😍')"><text class="emoji-glyph">{{ emojiLabel('😍') }}</text></div>
       </div>
-      <div class="emoji-row">
+      <div class="emoji-row" if="{{emojiPage === 0}}">
         <div class="emoji-key" @click="insertEmoji('😭')"><text class="emoji-glyph">{{ emojiLabel('😭') }}</text></div>
         <div class="emoji-key" @click="insertEmoji('😮')"><text class="emoji-glyph">{{ emojiLabel('😮') }}</text></div>
         <div class="emoji-key" @click="insertEmoji('😡')"><text class="emoji-glyph">{{ emojiLabel('😡') }}</text></div>
         <div class="emoji-key" @click="insertEmoji('😴')"><text class="emoji-glyph">{{ emojiLabel('😴') }}</text></div>
       </div>
-      <div class="emoji-row">
+      <div class="emoji-row" if="{{emojiPage === 0}}">
         <div class="emoji-key" @click="insertEmoji('👍')"><text class="emoji-glyph">{{ emojiLabel('👍') }}</text></div>
         <div class="emoji-key" @click="insertEmoji('👎')"><text class="emoji-glyph">{{ emojiLabel('👎') }}</text></div>
         <div class="emoji-key" @click="insertEmoji('👏')"><text class="emoji-glyph">{{ emojiLabel('👏') }}</text></div>
         <div class="emoji-key" @click="insertEmoji('🙏')"><text class="emoji-glyph">{{ emojiLabel('🙏') }}</text></div>
       </div>
-      <div class="emoji-row">
+      <div class="emoji-row" if="{{emojiPage === 0}}">
         <div class="emoji-key" @click="insertEmoji('❤️')"><text class="emoji-glyph">{{ emojiLabel('❤️') }}</text></div>
         <div class="emoji-key" @click="insertEmoji('🎉')"><text class="emoji-glyph">{{ emojiLabel('🎉') }}</text></div>
         <div class="emoji-key" @click="insertEmoji('🔥')"><text class="emoji-glyph">{{ emojiLabel('🔥') }}</text></div>
         <div class="emoji-key" @click="insertEmoji('🤔')"><text class="emoji-glyph">{{ emojiLabel('🤔') }}</text></div>
+      </div>
+      <div class="emoji-row" if="{{emojiPage === 1}}">
+        <div class="emoji-key" @click="insertEmoji('😄')"><text class="emoji-glyph">{{ emojiLabel('😄') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😊')"><text class="emoji-glyph">{{ emojiLabel('😊') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😉')"><text class="emoji-glyph">{{ emojiLabel('😉') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😎')"><text class="emoji-glyph">{{ emojiLabel('😎') }}</text></div>
+      </div>
+      <div class="emoji-row" if="{{emojiPage === 1}}">
+        <div class="emoji-key" @click="insertEmoji('😢')"><text class="emoji-glyph">{{ emojiLabel('😢') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😱')"><text class="emoji-glyph">{{ emojiLabel('😱') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🤣')"><text class="emoji-glyph">{{ emojiLabel('🤣') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😐')"><text class="emoji-glyph">{{ emojiLabel('😐') }}</text></div>
+      </div>
+      <div class="emoji-row" if="{{emojiPage === 1}}">
+        <div class="emoji-key" @click="insertEmoji('🙄')"><text class="emoji-glyph">{{ emojiLabel('🙄') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🤗')"><text class="emoji-glyph">{{ emojiLabel('🤗') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🤝')"><text class="emoji-glyph">{{ emojiLabel('🤝') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('💪')"><text class="emoji-glyph">{{ emojiLabel('💪') }}</text></div>
+      </div>
+      <div class="emoji-row" if="{{emojiPage === 1}}">
+        <div class="emoji-key" @click="insertEmoji('👌')"><text class="emoji-glyph">{{ emojiLabel('👌') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('👋')"><text class="emoji-glyph">{{ emojiLabel('👋') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('💯')"><text class="emoji-glyph">{{ emojiLabel('💯') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('✨')"><text class="emoji-glyph">{{ emojiLabel('✨') }}</text></div>
+      </div>
+      <div class="emoji-row" if="{{emojiPage === 2}}">
+        <div class="emoji-key" @click="insertEmoji('💔')"><text class="emoji-glyph">{{ emojiLabel('💔') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('💤')"><text class="emoji-glyph">{{ emojiLabel('💤') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🍺')"><text class="emoji-glyph">{{ emojiLabel('🍺') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🎂')"><text class="emoji-glyph">{{ emojiLabel('🎂') }}</text></div>
+      </div>
+      <div class="emoji-row" if="{{emojiPage === 2}}">
+        <div class="emoji-key" @click="insertEmoji('🌹')"><text class="emoji-glyph">{{ emojiLabel('🌹') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🥰')"><text class="emoji-glyph">{{ emojiLabel('🥰') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😜')"><text class="emoji-glyph">{{ emojiLabel('😜') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😏')"><text class="emoji-glyph">{{ emojiLabel('😏') }}</text></div>
+      </div>
+      <div class="emoji-row" if="{{emojiPage === 2}}">
+        <div class="emoji-key" @click="insertEmoji('😬')"><text class="emoji-glyph">{{ emojiLabel('😬') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😳')"><text class="emoji-glyph">{{ emojiLabel('😳') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😤')"><text class="emoji-glyph">{{ emojiLabel('😤') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🥳')"><text class="emoji-glyph">{{ emojiLabel('🥳') }}</text></div>
+      </div>
+      <div class="emoji-row" if="{{emojiPage === 2}}">
+        <div class="emoji-key" @click="insertEmoji('😇')"><text class="emoji-glyph">{{ emojiLabel('😇') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🤩')"><text class="emoji-glyph">{{ emojiLabel('🤩') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🥺')"><text class="emoji-glyph">{{ emojiLabel('🥺') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😷')"><text class="emoji-glyph">{{ emojiLabel('😷') }}</text></div>
+      </div>
+      <div class="emoji-row" if="{{emojiPage === 3}}">
+        <div class="emoji-key" @click="insertEmoji('🤒')"><text class="emoji-glyph">{{ emojiLabel('🤒') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🤯')"><text class="emoji-glyph">{{ emojiLabel('🤯') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😕')"><text class="emoji-glyph">{{ emojiLabel('😕') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😋')"><text class="emoji-glyph">{{ emojiLabel('😋') }}</text></div>
+      </div>
+      <div class="emoji-row" if="{{emojiPage === 3}}">
+        <div class="emoji-key" @click="insertEmoji('🥱')"><text class="emoji-glyph">{{ emojiLabel('🥱') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('😰')"><text class="emoji-glyph">{{ emojiLabel('😰') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🥶')"><text class="emoji-glyph">{{ emojiLabel('🥶') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🥵')"><text class="emoji-glyph">{{ emojiLabel('🥵') }}</text></div>
+      </div>
+      <div class="emoji-row" if="{{emojiPage === 3}}">
+        <div class="emoji-key" @click="insertEmoji('🐶')"><text class="emoji-glyph">{{ emojiLabel('🐶') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🐱')"><text class="emoji-glyph">{{ emojiLabel('🐱') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🍎')"><text class="emoji-glyph">{{ emojiLabel('🍎') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('☕')"><text class="emoji-glyph">{{ emojiLabel('☕') }}</text></div>
+      </div>
+      <div class="emoji-row" if="{{emojiPage === 3}}">
+        <div class="emoji-key" @click="insertEmoji('🚀')"><text class="emoji-glyph">{{ emojiLabel('🚀') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🌈')"><text class="emoji-glyph">{{ emojiLabel('🌈') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🎁')"><text class="emoji-glyph">{{ emojiLabel('🎁') }}</text></div>
+        <div class="emoji-key" @click="insertEmoji('🎵')"><text class="emoji-glyph">{{ emojiLabel('🎵') }}</text></div>
+      </div>
+      <div class="emoji-pager">
+        <div class="emoji-page-btn" @click="emojiPagePrev"><text class="emoji-page-arrow">‹</text></div>
+        <text class="emoji-pager-label">{{ emojiPageLabel }}</text>
+        <div class="emoji-page-btn" @click="emojiPageNext"><text class="emoji-page-arrow">›</text></div>
       </div>
     </div>
 
@@ -241,6 +318,8 @@ const WINDOW_SIZE = 16
 // looks permanently "loading".
 const STALE_RECEIVE_MS = api.REQUEST_TIMEOUT_MS + 5000
 const REACTIONS = ['👍', '❤️', '😂']
+// The emoji sheet is 4 pages of 16 hand-written keys (see the template).
+const EMOJI_PAGE_COUNT = 4
 // `scrollTo` clamps to the content height, so "the end" does not have to be
 // measured. The deferred second attempt is for the first paint: the content box
 // may still be the old one when the list is assigned, and the clamp would then
@@ -335,6 +414,8 @@ export default {
     // The emoji sheet is shown instead of the keyboard, never next to it: the
     // keyboard is 321px of a 480px screen, so there is no room for both.
     emojiOpen: false,
+    emojiPage: 0,
+    emojiPageLabel: '1/4',
     editing: false,
     loading: false,
     // Unread count this room had when the list handed it over. It drops to 0 as
@@ -1185,6 +1266,20 @@ export default {
   toggleEmoji() {
     if (!this.editing || this.sending) return
     this.emojiOpen = !this.emojiOpen
+    if (this.emojiOpen) this.setEmojiPage(0)
+  },
+
+  emojiPageNext() {
+    this.setEmojiPage((this.emojiPage + 1) % EMOJI_PAGE_COUNT)
+  },
+
+  emojiPagePrev() {
+    this.setEmojiPage((this.emojiPage + EMOJI_PAGE_COUNT - 1) % EMOJI_PAGE_COUNT)
+  },
+
+  setEmojiPage(page) {
+    this.emojiPage = page
+    this.emojiPageLabel = (page + 1) + '/' + EMOJI_PAGE_COUNT
   },
 
   /**
@@ -1725,7 +1820,7 @@ export default {
 
 .emoji-row {
   width: 420px;
-  height: 72px;
+  height: 64px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
@@ -1733,7 +1828,7 @@ export default {
 
 .emoji-key {
   width: 96px;
-  height: 64px;
+  height: 56px;
   border-radius: 20px;
   background-color: #262626;
   justify-content: center;
@@ -1743,9 +1838,42 @@ export default {
 .emoji-glyph {
   width: 96px;
   /* A name, not a glyph: 「微笑」 at 38px would overrun the 96px key. */
-  font-size: 24px;
+  font-size: 22px;
   color: #ffffff;
   text-align: center;
+  lines: 1;
+}
+
+.emoji-pager {
+  width: 420px;
+  height: 34px;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+}
+
+.emoji-page-btn {
+  width: 72px;
+  height: 28px;
+  margin-left: 12px;
+  margin-right: 12px;
+  border-radius: 14px;
+  background-color: #262626;
+  justify-content: center;
+  align-items: center;
+}
+
+.emoji-pager-label {
+  width: 64px;
+  font-size: 20px;
+  color: #ffffff;
+  text-align: center;
+  lines: 1;
+}
+
+.emoji-page-arrow {
+  font-size: 22px;
+  color: #ffffff;
   lines: 1;
 }
 
@@ -1777,10 +1905,6 @@ export default {
 /* endif */
 
 /* if true: process.env.SHAPE === 'RECT' */
-.app-bg {
-  width: 480px;
-  height: 640px;
-}
 .bar {
   width: 86%;
 }
@@ -1825,10 +1949,25 @@ export default {
   height: 283px;
 }
 .emoji-row {
-  height: 64px;
+  height: 56px;
 }
 .emoji-key {
-  height: 56px;
+  height: 48px;
+}
+.emoji-glyph {
+  font-size: 20px;
+}
+.emoji-pager {
+  height: 30px;
+}
+.emoji-page-btn {
+  width: 64px;
+  height: 24px;
+  margin-left: 10px;
+  margin-right: 10px;
+}
+.emoji-pager-label {
+  font-size: 18px;
 }
 /* The RECT block used to put `align-self: flex-end` on .msg-mine. This
  * firmware logs "Unknown style - alignSelf" and ignores it, so own bubbles have

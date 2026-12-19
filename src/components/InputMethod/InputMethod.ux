@@ -663,7 +663,7 @@ export default {
   },
   setResultListAll() {
     // 首页展示序列：整词在前，单字随后，截断到 maxlength
-    const cap = parseInt(this.maxlength);
+    const cap = parseInt(this.maxlength, 10);
     let row0 = [];
     let row0IsWord = [];
     for (let i = 0; i < this.resultWordList.length && row0.length < cap; i++) {
@@ -720,10 +720,10 @@ export default {
       // 去重：音节首字列表中可能重复，从前往后去重
       const seen = {};
       const uniqueSylChars = [];
-      for (var si = 0; si < sylOnlyChars.length; si++) {
+      for (let si = 0; si < sylOnlyChars.length; si++) {
         if (!seen[sylOnlyChars[si]]) { seen[sylOnlyChars[si]] = 1; uniqueSylChars.push(sylOnlyChars[si]); }
       }
-      for (var si = 0; si < uniqueSylChars.length; si++) {
+      for (let si = 0; si < uniqueSylChars.length; si++) {
         if (words.indexOf(uniqueSylChars[si]) === -1) { words.push(uniqueSylChars[si]); }
       }
       that.resultWordList = words;
@@ -776,7 +776,7 @@ export default {
     this.clearWaiting();
     this.resetResultList();
   },
-  watchHidePropsChange(newV, oldV) {
+  watchHidePropsChange(newV, _oldV) {
     this.$emit("visibilityChange", { visible: newV });
     if (newV === false) {
       this.keyboardCreated = true;
@@ -787,7 +787,7 @@ export default {
       this.clearCandidates();
     }
   },
-  watchMaxLengthPropsChange(newV, oldV) {
+  watchMaxLengthPropsChange(newV, _oldV) {
     if (newV) {
       const tempCvalList = [];
       for (let i = 0; i < newV; i++) {
@@ -796,7 +796,7 @@ export default {
       this.cvalList = tempCvalList;
     }
   },
-  watchKeyboardTypePropsChange(newV, oldV) {
+  watchKeyboardTypePropsChange(newV, _oldV) {
     if (newV === "T9" && this.lang === "jp") {
       this.lang = "cn";
       this.cval = "";
@@ -811,9 +811,9 @@ export default {
   },
   handelScroll(event) {
     let percentTemp67 = (event.scrollX / 636) * 100 + 52.8;
-    this.percent67 = parseInt(percentTemp67 <= 100 ? percentTemp67 : 100);
+    this.percent67 = parseInt(percentTemp67 <= 100 ? percentTemp67 : 100, 10);
     let percentTemp66 = (event.scrollX / 633) * 100;
-    this.percent66 = parseInt(percentTemp66 <= 100 ? percentTemp66 : 100);
+    this.percent66 = parseInt(percentTemp66 <= 100 ? percentTemp66 : 100, 10);
   },
   pushCval() {
     this.onVibrate();

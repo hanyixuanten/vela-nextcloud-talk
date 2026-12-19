@@ -11,16 +11,14 @@
 // loudly on the version check instead of saving half a configuration.
 
 import { TOKEN_PATTERN, parseRoomLink } from './roomlink'
+import { MODE_ACCOUNT, MODE_PUBLIC } from './modes'
 
 export const PKG_NAME = 'com.hanyixuanten.nctalk'
 export const PROTOCOL_VERSION = 2
 // v1 only ever carried an account. It is read as "account mode" instead of
 // forcing an update, and the plugin's version check is what stops the reverse
 // combination (a v2 message on a watch that cannot read it).
-export const SUPPORTED_VERSIONS = [1, 2]
-
-export const MODE_ACCOUNT = 'account'
-export const MODE_PUBLIC = 'public'
+const SUPPORTED_VERSIONS = [1, 2]
 
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0
@@ -160,11 +158,6 @@ export function buildAck(result) {
 // Also exported as a namespace object: page scripts import the default (keeps
 // the .ux compilation path simple), tests can use either form.
 export default {
-  PKG_NAME,
-  PROTOCOL_VERSION,
-  SUPPORTED_VERSIONS,
-  MODE_ACCOUNT,
-  MODE_PUBLIC,
   parseCredentialMessage,
   buildAck
 }

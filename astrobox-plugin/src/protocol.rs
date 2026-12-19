@@ -55,7 +55,7 @@ fn ipv6_groups(part: &str) -> Option<usize> {
 }
 
 fn valid_ipv6_literal(address: &str) -> bool {
-    if address.is_empty() || address.contains(":::") || address.matches("::").count() > 1 { return false; }
+    if address.contains(":::") || address.matches("::").count() > 1 { return false; }
     if let Some((left, right)) = address.split_once("::") {
         match (ipv6_groups(left), ipv6_groups(right)) {
             (Some(left), Some(right)) => left + right < 8,
@@ -88,7 +88,6 @@ pub fn normalize_server(server: &str) -> Option<String> {
         let (host, suffix) = authority.split_once(']')?;
         if host.len() <= 1
             || !(suffix.is_empty() || suffix.starts_with(':'))
-            || suffix.starts_with(':') && suffix.len() == 1
         {
             return None;
         }
@@ -124,8 +123,6 @@ pub fn normalize_server(server: &str) -> Option<String> {
         if !port.bytes().all(|byte| byte.is_ascii_digit()) || port.parse::<u16>().ok().filter(|p| *p > 0).is_none() {
             return None;
         }
-    } else if authority.starts_with('[') && !authority.ends_with(']') {
-        return None;
     }
     let normalized_rest = rest.trim_end_matches('/');
     if normalized_rest.is_empty() {
@@ -222,7 +219,7 @@ pub fn valid_token(token: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct Ack {
     pub ok: bool,
     #[serde(default)]
@@ -233,7 +230,6 @@ pub struct Ack {
     pub request_id: Option<String>,
 }
 
-#[derive(Debug)]
 pub struct ReceivedAck {
     addr: Option<String>,
     pkg_name: Option<String>,

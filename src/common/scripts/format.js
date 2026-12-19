@@ -1,19 +1,9 @@
 // Display helpers: timestamps, Rich Object Strings, avatar initials.
 
 import { renderText } from './emoji'
+import { setTranslator, translateKey, translated } from './translator'
 
 const WEEKDAY_KEYS = ['common.weekdaySun', 'common.weekdayMon', 'common.weekdayTue', 'common.weekdayWed', 'common.weekdayThu', 'common.weekdayFri', 'common.weekdaySat']
-
-let translate = (key) => key
-
-function setTranslator(fn) {
-  if (typeof fn === 'function') translate = fn
-}
-
-function translated(key, fallback) {
-  const value = translate(key)
-  return !value || value === key ? fallback : value
-}
 
 function pad2(value) {
   return value < 10 ? '0' + value : String(value)
@@ -94,7 +84,7 @@ function renderMessage(message) {
     if (param.id) return param.id
     return match
   })
-  return renderText(expanded, (key) => translate(key))
+  return renderText(expanded, translateKey)
 }
 
 /** Single-line preview for the conversation list. */

@@ -17,10 +17,10 @@
 // only says which key belongs to which sequence.
 
 const VARIATION = '\uFE0F'
-const ZWJ = '\u200D'
 
-// The 16 the sheet can send, then the ones that show up in messages often
-// enough that a generic 「[表情]」 would be a loss.
+// Every entry is selectable in the sheet (4 pages of 16) and named in messages;
+// the order is the sheet order. Entries not listed here still render as
+// 「[表情]」.
 export const EMOJI = [
   { char: '😀', key: 'emoji.grin' },
   { char: '😂', key: 'emoji.joy' },
@@ -58,7 +58,34 @@ export const EMOJI = [
   { char: '💤', key: 'emoji.zzz' },
   { char: '🍺', key: 'emoji.beer' },
   { char: '🎂', key: 'emoji.cake' },
-  { char: '🌹', key: 'emoji.rose' }
+  { char: '🌹', key: 'emoji.rose' },
+  { char: '🥰', key: 'emoji.loveface' },
+  { char: '😜', key: 'emoji.playful' },
+  { char: '😏', key: 'emoji.smirk' },
+  { char: '😬', key: 'emoji.grimace' },
+  { char: '😳', key: 'emoji.shy' },
+  { char: '😤', key: 'emoji.huff' },
+  { char: '🥳', key: 'emoji.celebrate' },
+  { char: '😇', key: 'emoji.angel' },
+  { char: '🤩', key: 'emoji.starstruck' },
+  { char: '🥺', key: 'emoji.pleading' },
+  { char: '😷', key: 'emoji.mask' },
+  { char: '🤒', key: 'emoji.sick' },
+  { char: '🤯', key: 'emoji.mindblown' },
+  { char: '😕', key: 'emoji.confused' },
+  { char: '😋', key: 'emoji.yummy' },
+  { char: '🥱', key: 'emoji.yawn' },
+  { char: '😰', key: 'emoji.anxious' },
+  { char: '🥶', key: 'emoji.cold' },
+  { char: '🥵', key: 'emoji.hot' },
+  { char: '🐶', key: 'emoji.dog' },
+  { char: '🐱', key: 'emoji.cat' },
+  { char: '🍎', key: 'emoji.apple' },
+  { char: '☕', key: 'emoji.coffee' },
+  { char: '🚀', key: 'emoji.rocket' },
+  { char: '🌈', key: 'emoji.rainbow' },
+  { char: '🎁', key: 'emoji.gift' },
+  { char: '🎵', key: 'emoji.music' }
 ]
 
 const BY_CHAR = {}

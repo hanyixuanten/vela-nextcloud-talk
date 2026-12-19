@@ -11,6 +11,7 @@ Run from the project root:
 
 import struct
 import zlib
+from pngutil import chunk
 
 SIZE = 192
 SS = 4  # supersampling factor, 4x4 samples per output pixel
@@ -124,15 +125,6 @@ def render():
                 )
         rows.append(bytes(row))
     return rows
-
-
-def chunk(kind, payload):
-    body = kind + payload
-    return (
-        struct.pack(">I", len(payload))
-        + body
-        + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
-    )
 
 
 def write_png(path, rows):

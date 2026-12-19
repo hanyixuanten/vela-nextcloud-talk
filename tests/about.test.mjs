@@ -6,9 +6,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { templateOf, shapes, blocks, size } from './css-helpers.mjs'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const about = read('../src/pages/about/about.ux')
+const theme = read('../src/common/styles/theme.css')
 const manifest = JSON.parse(read('../src/manifest.json'))
 const buildinfo = read('../src/common/scripts/buildinfo.js')
 const buildWatch = read('../scripts/build-watch.cjs')
@@ -18,35 +20,8 @@ const test = (name, fn) => {
   console.log('  ok   ' + name)
 }
 
-const templateOf = (page) => page.split('<template>')[1].split('</template>')[0]
 const styleOf = (page) => page.split('<style>')[1].split('</style>')[0]
 const scriptOf = (page) => page.split('<script>')[1].split('</script>')[0]
-
-function shapes(style) {
-  const parts = style.split(/\/\* if true: process\.env\.SHAPE === '(?:CIRCLE|RECT)' \*\//)
-  return {
-    base: parts[0],
-    circle: parts[1] ? parts[1].split('/* endif */')[0] : '',
-    rect: parts[2] ? parts[2].split('/* endif */')[0] : ''
-  }
-}
-
-function blocks(css, selector) {
-  const pattern = new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}', 'g')
-  return [...css.matchAll(pattern)].map((match) => match[1])
-}
-
-function size(...args) {
-  const [selector, prop] = args.pop()
-  const pattern = new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}', 'g')
-  for (let i = args.length - 1; i >= 0; i--) {
-    const rules = [...args[i].matchAll(pattern)]
-    if (!rules.length) continue
-    const value = rules.at(-1)[1].match(new RegExp('(?:^|[;\\s])' + prop + ':\\s*(-?\\d+)px'))
-    if (value) return Number(value[1])
-  }
-  throw new Error(`could not read ${prop} of ${selector}`)
-}
 
 test('the committed buildinfo fallback is the dev placeholder', () => {
   const mod = { exports: null }
@@ -93,7 +68,9 @@ test('about.ux uses fixed pixel widths and single-line text classes', () => {
   assert.equal(size(base, circle, ['.list', 'width']), 480)
   assert.equal(size(base, circle, ['.scroll', 'height']), 316)
   assert.equal(size(base, rect, ['.scroll', 'height']), 536)
-  assert.equal(size(base, rect, ['.app-bg', 'height']), 640)
+  const themeRect = theme.match(/SHAPE === 'RECT' \*\/([\s\S]*?)\/\* endif \*\//)
+  assert.ok(themeRect, 'theme.css carries the shared RECT overrides')
+  assert.match(themeRect[1], /\.app-bg\s*\{[^}]*height:\s*640px/, 'the shared RECT glow is 640 tall')
 
   for (const selector of ['.row-label', '.row-value']) {
     const rules = blocks(base, selector)

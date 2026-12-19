@@ -19,7 +19,7 @@ use astrobox_ng_wit::astrobox::psys_host_v4::{
 };
 use astrobox_ng_wit::exports::astrobox::psys_plugin_v4::{event, lifecycle};
 
-use crate::state::{Mode, PendingSend, Status};
+use crate::state::{Mode, PendingSend, State, Status};
 
 /// How long the panel waits for the watch's ACK.
 ///
@@ -91,21 +91,38 @@ async fn resolve_target() -> Target {
     }
 
     let known = device::get_device_list().await;
+    let single = known.len() == 1;
     Target {
-        addr: if known.len() == 1 {
-            Some(known[0].addr.clone())
-        } else {
-            None
-        },
-        name: if known.len() == 1 {
-            known[0].name.trim().to_string()
-        } else {
-            String::new()
-        },
+        addr: if single { Some(known[0].addr.clone()) } else { None },
+        name: if single { known[0].name.trim().to_string() } else { String::new() },
         connected: false,
         known: known.len(),
         multiple: false,
     }
+}
+
+/// Apply one target verdict to the live state. Shared by the probe and send
+/// paths so both agree on what counts as the current device.
+fn apply_target(state: &mut State, target: &Target) {
+    if target.addr.is_some() {
+        if state.addr != target.addr {
+            state.app_installed = None;
+        }
+        state.addr = target.addr.clone();
+        state.link_connected = target.connected;
+        if !target.name.is_empty() {
+            state.device_name = target.name.clone();
+        }
+    } else if state.addr.is_none() || target.multiple {
+        state.addr = None;
+        state.link_connected = false;
+        state.device_name.clear();
+    }
+    state.known_devices = target.known;
+    state.connected_devices = if target.connected { 1 } else { 0 };
+    state.multiple_devices = target.multiple;
+    state.probing = false;
+    state.probed = true;
 }
 
 fn no_target_message(target: &Target) -> String {
@@ -113,10 +130,7 @@ fn no_target_message(target: &Target) -> String {
         return ui::MULTIPLE_DEVICES.to_string();
     }
     if target.known > 1 {
-        return format!(
-            "已配对的 {} 台设备都没有连接：只保留要配置的手表，再点「重新检测」。",
-            target.known
-        );
+        return ui::MULTIPLE_KNOWN.replace("{}", &target.known.to_string());
     }
     "没有已连接的设备：先在 AstroBox 里连接手表，再点「重新检测」。".to_string()
 }
@@ -273,24 +287,7 @@ async fn probe_device() {
         // Enumeration wins when it works. When it returns nothing (no grant, or
         // no record), keep an address that came from a device-action event:
         // that path needs no `device` permission.
-        if target.addr.is_some() {
-            if state.addr != target.addr {
-                state.app_installed = None;
-            }
-            state.addr = target.addr;
-            state.link_connected = target.connected;
-            if !target.name.is_empty() {
-                state.device_name = target.name;
-            }
-        } else if state.addr.is_none() {
-            state.link_connected = false;
-            state.device_name.clear();
-        }
-        state.known_devices = target.known;
-        state.connected_devices = if target.connected { 1 } else { 0 };
-        state.multiple_devices = target.multiple;
-        state.probing = false;
-        state.probed = true;
+        apply_target(state, &target);
         true
     });
     if !accepted {
@@ -429,18 +426,7 @@ async fn start_send(id: String, payload: String) {
     state::with(|state| {
         // Owns the target now: an older probe must not repaint over it.
         state.probe_seq += 1;
-        if state.addr != target.addr {
-            state.app_installed = None;
-        }
-        state.addr = target.addr.clone();
-        state.link_connected = target.connected;
-        state.known_devices = target.known;
-        state.multiple_devices = target.multiple;
-        state.probed = true;
-        state.probing = false;
-        if !target.name.is_empty() {
-            state.device_name = target.name.clone();
-        }
+        apply_target(state, &target);
     });
     let addr = match target.addr.clone() {
         Some(addr) => addr,

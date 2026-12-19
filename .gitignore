@@ -27,3 +27,7 @@ sign/**/*.pem
 astrobox-plugin/target/
 astrobox-plugin/dist/
 *.abp
+
+# Python cache
+__pycache__/
+*.pyc

@@ -25,13 +25,13 @@
 import network from '@system.network'
 import fetch from '@system.fetch'
 
-export const PROBE_TIMEOUT_MS = 8000
+const PROBE_TIMEOUT_MS = 8000
 
 // `@system.network.getType` is the only thing the launch depends on, and on
 // some firmwares it simply never calls back (neither success nor fail), which
 // left the app on 「正在检查网络…」 forever. 4 s is far below any user's
 // patience and far above a healthy call.
-export const TYPE_TIMEOUT_MS = 4000
+const TYPE_TIMEOUT_MS = 4000
 
 // A public HTTPS host with a mainstream certificate chain, used only as a
 // control probe. Same role bilibili plays for HyperBilibili.
@@ -67,7 +67,7 @@ function networkType(timeoutMs) {
     try {
       network.getType({
         success: (data) => done((data && data.type) || ''),
-        fail: (data, code) => {
+        fail: (_data, code) => {
           console.log('network getType failed, code = ' + code)
           done('')
         }
@@ -159,7 +159,7 @@ export function probeServer(baseUrl, timeoutMs) {
  * on 「正在检查网络…」/「没有网络」 with no way forward. When in doubt we let the
  * user in and let the first request say what is wrong.
  */
-export function interfaceOnline(type) {
+function interfaceOnline(type) {
   return type !== 'none'
 }
 

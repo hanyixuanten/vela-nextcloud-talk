@@ -10,7 +10,7 @@ import { setImmediate } from 'node:timers/promises'
 import fmt from './.build/format.mjs'
 import { labelKeyOf, renderText } from './.build/emoji.mjs'
 import {
-  splitRows, countRows, tailRows, clipDisplay, trimLastChar, scaleName, FONT_METRICS, FONT_SCALES
+  splitRows, countRows, tailRows, clipDisplay, trimLastChar, FONT_METRICS
 } from './.build/textlayout.mjs'
 
 const script = readFileSync(new URL('../src/pages/chat/chat.ux', import.meta.url), 'utf8')
@@ -50,9 +50,7 @@ const ctx = {
   tailRows,
   clipDisplay,
   trimLastChar,
-  scaleName,
   FONT_METRICS,
-  FONT_SCALES,
   // The page logs its layout probe and its stale-read releases; on the watch
   // those go to the device log, here they would only pollute the test output.
   console: { log() {} },
@@ -429,6 +427,15 @@ page.startEdit()
 assert.equal(page.emojiOpen, false, 'the keyboard wins by default')
 page.toggleEmoji()
 assert.equal(page.emojiOpen, true)
+assert.equal(page.emojiPage, 0)
+page.emojiPageNext()
+assert.equal(page.emojiPage, 1)
+assert.equal(page.emojiPageLabel, '2/4')
+page.emojiPagePrev()
+page.emojiPagePrev()
+assert.equal(page.emojiPage, 3, 'paging wraps backwards')
+page.emojiPageNext()
+assert.equal(page.emojiPage, 0, 'paging wraps forwards')
 page.insertEmoji('👍')
 page.insertEmoji('❤️')
 assert.equal(page.draft, '👍❤️')

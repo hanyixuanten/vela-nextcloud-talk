@@ -44,7 +44,7 @@ test('no page navigates with a bare router.push any more', () => {
 })
 
 test('forward navigation is one deferred push, never a replace or retry ladder', () => {
-  const navigate = nav.slice(nav.indexOf('export function navigate'), nav.indexOf('export function leave'))
+  const navigate = nav.slice(nav.indexOf('function navigate'), nav.indexOf('function leave'))
   assert.equal((navigate.match(/setTimeout\(/g) || []).length, 1, 'a single deferred transition')
   assert.match(navigate, /router\.push\(targetOf\(uri, params\)\)/, 'the forward transition is push')
   assert.ok(navigate.indexOf('setTimeout(') < navigate.indexOf('router.push('), 'the push is deferred out of the tap callback')
@@ -54,7 +54,7 @@ test('forward navigation is one deferred push, never a replace or retry ladder',
 })
 
 test('leaving is one deferred back or replace, with no verification retry', () => {
-  const leave = nav.slice(nav.indexOf('export function leave'), nav.indexOf('export function reset'))
+  const leave = nav.slice(nav.indexOf('function leave'), nav.indexOf('function reset'))
   assert.equal((leave.match(/setTimeout\(/g) || []).length, 1, 'a single deferred transition')
   assert.ok(/router\.back\(\)/.test(leave), 'back() is still the first choice')
   assert.ok(/targetOf\(target, params\)/.test(leave), 'the replace fallback carries fallback params')
@@ -65,7 +65,7 @@ test('leaving is one deferred back or replace, with no verification retry', () =
 })
 
 test('reset clears the stack before replacing after auth/configuration', () => {
-  const reset = nav.slice(nav.indexOf('export function reset'))
+  const reset = nav.slice(nav.indexOf('function reset'))
   assert.equal((reset.match(/setTimeout\(/g) || []).length, 1, 'one deferred transition, no 900ms retry')
   assert.match(reset, /router\.clear\(\)/, 'old settings/login pages must not stay behind home')
   assert.match(reset, /router\.replace\(targetOf\(target, params\)\)/, 'then replace the target')

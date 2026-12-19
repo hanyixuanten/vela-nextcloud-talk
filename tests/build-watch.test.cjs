@@ -25,6 +25,7 @@ assert.throws(() => compileUx('/* if true: process.env.SHAPE === \'CIRCLE\' -->\
 assert.throws(() => compileUx('<!-- if true: process.env.SHAPE === \'CIRCLE\' -->\ncode\n<!-- endif */', 'bad.ux', 'circle'), /Mismatched shape conditional delimiters/)
 assert.throws(() => compileUx('<!-- endif -->', 'bad.ux', 'circle'), /Unbalanced shape conditional/)
 assert.throws(() => compileUx('<!-- if true: process.env.SHAPE === \'CIRCLE\' -->\ncode', 'bad.ux', 'circle'), /Unclosed shape conditional/)
+assert.throws(() => compileUx('<!-- if true: process.env.SHAPE === \'TRIANGLE\' -->\ncode\n<!-- endif -->', 'bad.ux', 'circle'), /Unsupported shape conditional/)
 
 // buildInfoSource is extracted and run with a fake git so the generated module
 // can be checked without touching the developer's real working tree.

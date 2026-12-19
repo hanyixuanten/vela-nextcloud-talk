@@ -58,7 +58,6 @@ const MESSAGES = [
   }
 ]
 
-export const EXPECTED = { USER, APP_PASSWORD, ROOMS, MESSAGES }
 
 export function start() {
   const messages = MESSAGES.slice()

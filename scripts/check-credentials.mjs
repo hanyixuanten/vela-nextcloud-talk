@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url'
 const OCS = '/ocs/v2.php'
 const TIMEOUT_MS = 15000
 
-export function parseEnv(text) {
+function parseEnv(text) {
   const out = {}
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim()
@@ -29,7 +29,7 @@ export function parseEnv(text) {
   return out
 }
 
-export function readConfig(env) {
+function readConfig(env) {
   const baseUrl = (env.NCTALK_BASE_URL || '').trim()
   const user = (env.NCTALK_USER || '').trim()
   const password = env.NCTALK_APP_PASSWORD || ''
@@ -54,10 +54,10 @@ function authHeader(user, password) {
   return 'Basic ' + Buffer.from(`${user}:${password}`, 'utf8').toString('base64')
 }
 
-export async function checkCredentials({ baseUrl, user, password, send = fetch }) {
+async function checkCredentials({ baseUrl, user, password }) {
   const authorization = authHeader(user, password)
   const call = async (url, ocs) => {
-    const response = await send(url, {
+    const response = await fetch(url, {
       redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: Object.assign(
@@ -123,7 +123,7 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
     // URL 解析错误可能回显输入，只打自己的文案
-    console.error('检查失败：' + (error.code === 'ERR_INVALID_URL' ? 'URL 不合法' : error.message))
+    console.error('检查失败：' + error.message)
     process.exitCode = 1
   })
 }

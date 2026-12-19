@@ -231,4 +231,4 @@ function createDictionaryLoader(root = DEFAULT_ROOT, readText = options => file.
   }
 }
 
-export { createDictionaryLoader, createJapaneseDictionary }
+export { createDictionaryLoader }

@@ -50,9 +50,8 @@ def find_wasm(target_dir, profile, target, entry_name, crate_name):
     patterns = []
     if entry_name:
         patterns.append(entry_name)
-    if crate_name:
+    if crate_name and f"{crate_name}.wasm" not in patterns:
         patterns.append(f"{crate_name}.wasm")
-        patterns.append(f"lib{crate_name}.wasm")
 
     search_root = target_dir / target if target else target_dir
     if not search_root.exists():
@@ -172,10 +171,8 @@ def main():
         sys.exit(1)
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    plugin_name = manifest.get("name")
     entry = str(manifest.get("entry") or "")
     icon = str(manifest.get("icon") or "")
-    additional = manifest.get("additional_files") or []
 
     run_cargo_build(root_dir, cargo_args)
 
@@ -215,12 +212,6 @@ def main():
     shutil.copy2(wasm_path, wasm_dest)
 
     copy_item(root_dir, dist_dir, icon)
-
-    if isinstance(additional, list):
-        for item in additional:
-            if item is None:
-                continue
-            copy_item(root_dir, dist_dir, str(item))
 
     if args.package:
         # Derive the archive name from the wasm entry (always ASCII) rather than

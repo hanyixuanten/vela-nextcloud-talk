@@ -43,7 +43,9 @@ function copySources(source, destination) {
     const from = path.join(source, entry.name)
     const to = path.join(destination, entry.name)
     if (entry.isDirectory()) copySources(from, to)
-    else if (entry.name.endsWith('.ux')) fs.writeFileSync(to, compileUx(fs.readFileSync(from, 'utf8'), from))
+    else if (entry.name.endsWith('.ux') || entry.name.endsWith('.css')) {
+      fs.writeFileSync(to, compileUx(fs.readFileSync(from, 'utf8'), from))
+    }
     else fs.copyFileSync(from, to)
   }
 }
@@ -65,8 +67,7 @@ function buildInfoSource(projectRoot, now) {
   const commit = head || 'unknown'
   const dirty = head ? Boolean(run(['status', '--porcelain', '--untracked-files=no'])) : false
   const commitShort = head ? head.slice(0, 7) + (dirty ? '-dirty' : '') : 'unknown'
-  const date = now instanceof Date ? now : new Date(now)
-  const builtAt = isNaN(date.getTime()) ? '' : date.toISOString()
+  const builtAt = now.toISOString()
   return 'export default {\n' +
     '  commit: ' + JSON.stringify(commit) + ',\n' +
     '  commitShort: ' + JSON.stringify(commitShort) + ',\n' +

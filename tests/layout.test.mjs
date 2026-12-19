@@ -14,6 +14,7 @@
 // the desk, so they read the page sources as text and never run the runtime.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { templateOf, shapes, blocks, size } from './css-helpers.mjs'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
@@ -36,37 +37,6 @@ const test = (name, fn) => {
   console.log('  ok   ' + name)
 }
 
-const templateOf = (page) => page.split('<template>')[1].split('</template>')[0]
-
-// Pages carry their per-shape overrides between compiler markers; the base
-// rules are everything before the first one.
-function shapes(style) {
-  const parts = style.split(/\/\* if true: process\.env\.SHAPE === '(?:CIRCLE|RECT)' \*\//)
-  return {
-    base: parts[0],
-    circle: parts[1] ? parts[1].split('/* endif */')[0] : '',
-    rect: parts[2] ? parts[2].split('/* endif */')[0] : ''
-  }
-}
-
-// Every declaration block of one selector, base rule and overrides alike.
-function blocks(css, selector) {
-  const pattern = new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}', 'g')
-  return [...css.matchAll(pattern)].map((match) => match[1])
-}
-
-// Last declaration wins, as when the shape overrides are compiled on top.
-function size(...args) {
-  const [selector, prop] = args.pop()
-  const pattern = new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}', 'g')
-  for (let i = args.length - 1; i >= 0; i--) {
-    const rules = [...args[i].matchAll(pattern)]
-    if (!rules.length) continue
-    const value = rules.at(-1)[1].match(new RegExp('(?:^|[;\\s])' + prop + ':\\s*(-?\\d+)px'))
-    if (value) return Number(value[1])
-  }
-  throw new Error(`could not read ${prop} of ${selector}`)
-}
 
 function assertPixelWidth(css, selector, label) {
   const found = blocks(css, selector)
@@ -94,7 +64,8 @@ test('the page root keeps a definite width for its children', () => {
 })
 
 test('the background glow is sized in pixels and uses a Vela object-fit value', () => {
-  const glow = blocks(theme, '.app-bg')
+  const base = theme.split(/\/\* if true: process\.env\.SHAPE === '(?:CIRCLE|RECT)' \*\//)[0]
+  const glow = blocks(base, '.app-bg')
   assert.equal(glow.length, 1, 'exactly one base .app-bg rule')
   assert.match(glow[0], /width:\s*480px;/, '480px is the design width')
   assert.match(glow[0], /height:\s*480px;/, 'the round screen is 480x480')
@@ -108,12 +79,15 @@ test('the background glow is sized in pixels and uses a Vela object-fit value', 
   )
 })
 
-test('every page with a glow grows it for the taller rect screen', () => {
+test('the shared theme grows the glow for the taller rect screen', () => {
+  const rect = theme.match(/SHAPE === 'RECT' \*\/([\s\S]*?)\/\* endif \*\//)
+  assert.ok(rect, 'theme must carry a RECT block')
+  assert.match(rect[1], /\.app-bg\s*\{[^}]*height:\s*640px/, 'RECT block must grow .app-bg')
   for (const [name, page] of Object.entries(pages)) {
     if (!page.includes('class="app-bg"')) continue
-    const rect = page.match(/SHAPE === 'RECT' \*\/([\s\S]*?)\/\* endif \*\//)
-    assert.ok(rect, `${name}: page must have a RECT block`)
-    assert.match(rect[1], /\.app-bg\s*\{[^}]*height:\s*\d+px/, `${name}: RECT block must grow .app-bg`)
+    const pageRect = page.match(/SHAPE === 'RECT' \*\/([\s\S]*?)\/\* endif \*\//)
+    assert.ok(pageRect, `${name}: page must have a RECT block`)
+    assert.doesNotMatch(pageRect[1], /\.app-bg\s*\{/, `${name}: RECT .app-bg belongs in theme.css`)
   }
 })
 
@@ -320,11 +294,17 @@ test('the quote lines and the emoji sheet keep their pixel boxes', () => {
   assert.match(panel, /bottom:\s*0;/)
   assert.equal(size(base, ['.emoji-panel', 'height']), 321)
   assert.equal(size(base, rect, ['.emoji-panel', 'height']), 283)
-  // Four rows of four: the panel has to be tall enough for them, or the last
-  // row lands under the page edge.
+  // Four rows of four plus the pager: the panel has to be tall enough for
+  // them, or the last row lands under the page edge.
   const row = size(base, rect, ['.emoji-row', 'height'])
+  const pager = size(base, rect, ['.emoji-pager', 'height'])
   const padding = size(base, ['.emoji-panel', 'padding-top'])
-  assert.ok(row * 4 + padding <= 283, 'four emoji rows must fit the rect panel')
+  assert.ok(row * 4 + pager + padding <= 283, 'four emoji rows and the pager must fit the rect panel')
+  const circleRow = size(base, ['.emoji-row', 'height'])
+  const circlePager = size(base, ['.emoji-pager', 'height'])
+  const circlePadding = size(base, ['.emoji-panel', 'padding-top'])
+  assert.ok(circleRow * 4 + circlePager + circlePadding <= 321, 'four emoji rows and the pager must fit the round panel')
+  assert.match(templateOf(pages.chat), /emojiPage === 0[\s\S]*emojiPage === 3/, 'the sheet has four pages of keys')
   const glyph = blocks(base, '.emoji-glyph')[0]
   assert.match(glyph, /width:\s*\d+px/, 'an emoji needs a definite width like any other text')
   assert.match(glyph, /lines:\s*1;/)
