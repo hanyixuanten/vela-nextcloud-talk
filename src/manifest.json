@@ -2,8 +2,8 @@
   "package": "com.hanyixuanten.nctalk",
   "name": "Talk",
   "icon": "/common/images/icon.png",
-  "versionName": "1.6.0",
-  "versionCode": 46,
+  "versionName": "1.7.0",
+  "versionCode": 47,
   "minPlatformVersion": 1000,
   "deviceTypeList": ["watch"],
   "features": [
