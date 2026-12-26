@@ -120,7 +120,10 @@
     "actionExpired": "This message is too old to edit or recall",
     "actionForbidden": "You don't have permission to change this message",
     "messageGone": "The message no longer exists",
-    "actionUnsupported": "This message can't be edited or recalled"
+    "actionUnsupported": "This message can't be edited or recalled",
+    "file": "File",
+    "loadImage": "Load image",
+    "imageLoading": "Loading image…"
   },
   "emoji": {
     "grin": "Smile",
@@ -192,6 +195,13 @@
   "message": {
     "title": "Message",
     "empty": "Nothing to show"
+  },
+  "image": {
+    "title": "Image",
+    "loading": "Loading image…",
+    "failed": "Could not load the preview",
+    "unsupported": "This image format is not supported",
+    "tooLarge": "Preview is too large"
   },
   "about": {
     "title": "About",

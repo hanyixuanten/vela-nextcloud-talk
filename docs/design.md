@@ -185,7 +185,7 @@ pages/chat   onInit  → 取 token：router params → shared.pendingRoom → st
 ## 8. 其他设计决策
 
 - **表情反应**：消息上显示服务端 `reactions` 的全部键，按数量降序取前三个（超过 99 显示 `99+`，`•` 表示自己点过）；能添加或撤销的回应是 👍、❤️、😂。反应事件复用向前轮询，只更新窗口中的原消息，不插入事件行；发送反应时暂停轮询，服务端确认后才更新。历史浏览暂停轮询，返回最新后重新拉取。无需图片、字体包、反应人列表缓存或额外轮询。
-- **图片消息**：不提供缩略图或图片预览。Vela 的 `<image>` 不承诺按显示尺寸解码，`fetch` 也没有传输字节上限，纯文本附件显示是唯一不引入这些开销的选择。
+- **图片消息**：1.7.0 起提供有界缩略图与较大预览，设计、资源上限、降级策略与真机待验证项见 §18。仍不下载原图，不提供文件下载管理或视频播放；只接受服务端返回的 PNG/JPEG 预览，其余格式或失败回退文本。
 - **多实例**：目前只支持一个 Nextcloud 账号。多账号需要把 `nctalk.settings` 改成账号数组 + 当前索引，`markers` 也要按账号分区。
 
 ## 9. 启动网络门
@@ -573,3 +573,75 @@ Talk 把编辑和撤回作为 `systemMessage: "message_edited"` / `"message_dele
 - 是否允许编辑/撤回、时限和版主权限完全由服务端决定，客户端只提供自己普通消息的入口；服务端的 400/403/404/405 会映射成手表可读的提示。
 - 文件分享/富对象消息可以撤回（与普通消息同一入口），但不在手表上编辑；版主编辑或撤回他人消息也不提供入口。
 - 默认撤回时限 6 小时、编辑时限 24 小时；`delete-messages-unlimited` / note-to-self 等例外以服务器配置为准。
+
+## 18. 图片缩略图预览（1.7.0）
+
+图片文件消息在聊天气泡里显示服务端生成的缩略图，点缩略图进入 `pages/image` 查看较大尺寸预览；非图片文件保持纯文本文件名。加载中、失败、不支持格式、超时、超限和已撤回/删除都回退文字。不下载原图，不提供文件下载管理、进度/中断或视频播放。
+
+### 18.1 上游接口与显示
+
+Talk 的 Rich Object `messageParameters` 中 `type === "file"` 的对象带 `id`、`name`、`mimetype`、`size`、`path`、`link`、`etag`、`preview-available`、`width`、`height`。只有 `mimetype` 以 `image/` 开头且 `preview-available === "yes"` 的条目进入预览流程；字段缺失或为 `no` 直接走文字回退。
+
+- **账号模式**：`{baseUrl}/index.php/core/preview?fileId={id}&x=-1&y={previewHeight}&a=true&etag={etag}`，Basic 认证使用当前账号的应用密码。`x=-1&y=...` 由服务端按高度生成预览，`a=true` 保持宽高比，`etag` 只用于缓存破坏。`baseUrl` 带子目录时保留前缀（如 `https://host/nextcloud/index.php/core/preview?...`）。
+- **公开聊天室（访客）**：按 `generatePublicSharePreviewUrl` 规则从 `file.link` 的 `/s/{token}` 解析分享 token，请求 `{baseUrl}/index.php/apps/files_sharing/publicpreview/{token}?file={file}&x=-1&y={previewHeight}&a=true&etag={etag}`。`file` 仅在 `path` 以 `/` 开头时传编码后的 `path`，否则传空字符串（单文件分享忽略该参数）。该路由是 PublicPage；访客不使用 `/core/preview`，分享密码/权限限制失败时回退文字。联邦分享或其他主机、非 HTTPS 的 link 直接回退文字。
+- **多文件与 caption**：一条消息可带多个 `file` 参数（Talk 25 合并文件分享），也可能带 caption；带 caption 时 Talk 把 `message` 设为 caption，正文里可能没有 `{file}` 占位符。气泡展示首张可预览图片的缩略图、首个文件名（多文件追加 `+N`，N = 其余文件数）和 caption。`format.renderMessage` / `format.renderCaption` 统一处理文件名摘要，修复带 caption 文件分享看不到文件名的问题；`{file}` 占位符被移除后不重复显示文件名。`preview.summarizeMessage` 只在视图中保存挑选过的文件元数据，不保存响应头或凭据。
+
+### 18.2 Vela 平台适配与安全
+
+平台能力集中在 `common/scripts/preview-platform.js`，编排在 `common/scripts/preview.js`；测试注入替身，不访问真实网络。
+
+- 下载走官方 `@system.fetch` 的 `responseType: "file"`：成功回调 `{ code, data, headers }`，`data` 是临时文件 URI。Basic/Cookie 只放在 `header` 对象里，不写进 URL 或日志；所有预览 URL 必须是 `https://`，`fetch` 适配层也会拒绝非 HTTPS。
+- 按 `@system.file` 文档把临时 URI 复制到应用缓存 `internal://cache/nctalk-preview/...`（目标不是 tmp 类型），随后显式删除缓存目标（淘汰、解码失败、撤回、页面销毁）；临时 URI 的删除是尽力而为，因为文档未说明其生命周期且 `file.delete` 不接受 tmp URI。
+- `<image>` 只用于本地缓存 URI，带 `object-fit: contain`，并用 `complete` / `error` 事件驱动最终状态和回退。Vela 官方文档只列出 png/jpg；响应 Content-Type 只接受 `image/png`、`image/jpeg`（兼容拼写 `image/jpg`），webp/gif/其他类型、缺失类型或解码失败一律回退文字，不声称支持未列出的格式。
+- 不依赖也不调用 `@system.downloadtask` 或 `@system.image`（`compressImage`）：它们不在 README 链接的 Vela 官方文档索引中，`src/manifest.json` 不新增对应 feature。官方 `fetch` 没有进度/中断参数，因此不实现「超过 1 MB 在进度回调里 abort」；改为等待超时（15 秒）并忽略迟到回调，迟到响应产生的临时 URI 尽力清理。
+- 校验顺序：HTTP 200 → Content-Type 为受支持图片类型 → Content-Length（若存在）为合法正整数且不超过 1 MB → 能取到的临时文件/缓存文件大小也不能超限；没有 Content-Length 且取不到文件大小时按无法验证处理，丢弃并回退。响应异常、复制失败、无法验证或超限的缓存文件立即清理。
+
+### 18.3 资源上限、缓存与清理
+
+| 项 | 规则 |
+| --- | --- |
+| 自动加载数量 | 当前消息窗口最新的 4 张可预览图片（`MAX_AUTO_IMAGES = 4`）；更早的图片保持 `idle`，点击「点击加载图片」后才请求 |
+| 并发 | 最多 2 个预览下载同时进行（`MAX_CONCURRENT_PREVIEWS = 2`），其余排队；同一缓存 key 的并发请求合并 |
+| 预览高度 | 气泡缩略图请求 `y=160`，大图页请求 `y=320`（`THUMB_PREVIEW_HEIGHT` / `DETAIL_PREVIEW_HEIGHT`）；尺寸取整且非法值回退默认 |
+| 缓存 key | `fileId:etag:previewHeight` 三段（`preview.previewCacheKey`）；文件 id、etag 或高度变化都会重新请求 |
+| 缓存容量 | 每个页面管理器最多 8 个缓存条目（LRU），单文件上限 1 MB；淘汰/替换/销毁时删除缓存文件 |
+| 视图数据 | 每个消息视图只保留文件元数据、状态（`idle/loading/ready/shown/failed/none`）、缓存 key 和本地 URI；不存二进制、base64、ArrayBuffer、响应头或凭据 |
+| 撤回/删除 | `recalledView()` 清空文件名、缩略图字段；`syncThumbs()` 调用 `retain(keys)` 立即删除该行缓存并取消其排队/在途下载；`comment_deleted` 历史行同样没有缩略图 |
+| 页面销毁 | 聊天页 `onDestroy()` 调用 `preview.dispose()`：取消排队任务、删除本页缓存文件并清理缓存目录；大图页 `onDestroy()` 同样释放自己的管理器；晚到的下载结果不会再更新已销毁页面 |
+| 快照恢复 | 大图页返回聊天页走 push/back，聊天页保留消息与滚动；若只能 replace 重建聊天页，快照里的旧缓存 URI 已失效，初始化时把缩略图状态重置为 `idle` 后按新管理器重新加载 |
+
+### 18.4 降级策略
+
+| 情况 | 界面行为 |
+| --- | --- |
+| 非图片文件（PDF 等） | 纯文本文件名（多文件 `+N`），不请求预览 |
+| `preview-available` 缺失或为 `no` | 纯文本文件名 |
+| 不在当前最新 4 张且未点击 | 文件名 + 可点击的「点击加载图片」文字 |
+| 正在加载 | 文件名 + 「图片加载中…」文字，不显示空图片框 |
+| 网络失败、超时、非 200、复制失败、无临时文件 | 丢弃并回退文件名文字 |
+| Content-Type 不支持（webp/gif 等） | 丢弃临时文件并回退文件名文字 |
+| Content-Length/临时/缓存文件大小超限或无法验证 | 丢弃并清理缓存，回退文件名文字 |
+| `<image>` 解码/加载失败 | 删除该缓存条目，状态变 `failed`，回退文件名文字 |
+| 撤回、删除、`comment_deleted` | 只显示「消息已删除」占位，不显示缩略图；对应缓存清理 |
+| 联邦分享、其他主机、非 HTTPS 或无法解析 `/s/{token}` 的 link | 不请求预览，回退文件名文字 |
+
+### 18.5 布局与导航
+
+- 气泡内顺序：`meta` → 引用行 → 固定尺寸缩略图外框（`div.msg-thumb-box`，仅 `ready/shown` 时存在）→ 文件名行（`text.msg-file`，`lines: 1`）→ 加载提示行 → 四行正文槽位 → 展开全文/回应/已读行。缩略图放在正文上方，长按仍由气泡根节点的 `@longpress` 承接；点击只放在外层 `div` 上，`<image>` 不包含子组件。
+- 像素尺寸：圆屏缩略图槽位/图片宽 362px、高 150px；矩形屏宽 381px、高 150px；文件名行与提示行同宽（362/381）且 `lines: 1`。所有滚动区保持固定设计像素高度，不使用 `show`；`tests/layout.test.mjs` 断言这些尺寸和事件结构。
+- `pages/image` 沿用 `pages/message` 的导航与返回方式：`ROUTE.image = "pages/image"`，`nav.navigate` push 并写入 `shared.pendingImage` 与 `shared.chatSnapshot`；返回调用 `nav.leave(ROUTE.chat, { token, name })`，并实现同步 `onBackPress()`，重复返回在 `leaving` 期间忽略。页面自身遵守固定 `bar`/`<scroll>` 像素预算（圆屏 316px、矩形屏 536px）和页面 VM 规则（`protected` + `private`，无 `data`）。
+- 大图页预览槽位固定：圆屏/矩形屏卡片宽 394px/413px，内部预览框与 `<image>` 宽 362px/381px、高 240px、`object-fit: contain`；加载/失败时显示文件名（如有）与状态文字，失败不显示空框。
+
+### 18.6 真机待验证项
+
+当前环境没有手表或模拟器，以下按保守策略（失败即回退文字）实现，尚未在目标固件上验证：
+
+| 待验证项 | 验收步骤 |
+| --- | --- |
+| 图片格式兼容 | 在账号模式分别发送 PNG、JPEG、WebP、GIF 图片：PNG/JPEG 应显示缩略图并可点开大图；WebP/GIF 若服务端预览返回非 PNG/JPEG，或 `<image>` 不能解码，应自动回退为文件名且不出现空白框/崩溃 |
+| 临时 URI 生命周期与缓存复制 | 连续刷新聊天页/重新进入同一房间：观察同一 `fileId+etag+尺寸` 是否命中缓存（不重复下载）；退出聊天页后检查 `internal://cache/nctalk-preview/` 下缓存文件已删除；确认没有把临时 URI 当持久 URI 保存 |
+| 公开聊天室 publicpreview | 以访客身份进入公开聊天室，发送/接收图片文件：气泡和点开的较大预览应能加载（`publicpreview/{token}`）；无密码、有密码、分享权限受限的房间分别测试，失败时回退为文件名而不是空白或崩溃；确认请求没有走 `/core/preview` |
+| 账号模式与带子目录服务器 | 在 `https://host/nextcloud` 这类带前缀的服务器上测试账号模式 `/core/preview`；确认中文/空格/特殊字符文件名编码正确，Basic 认证无 401 |
+| `<image>` complete/error | 断网、返回 403/404、返回损坏/伪装成 PNG 的内容、超过 1 MB 的响应：均应回退文件名；缩略图出现后应能点开大图页并返回原消息与滚动位置；长按仍打开操作条 |
+| 屏幕与内存 | 在 Xiaomi Watch S3/S4/S4 Sport（466×466 圆屏）与 REDMI Watch 5（432×514 矩形屏）分别查看单图、带 caption、多文件 `+N`、长消息混合窗口；确认 4 张自动加载、并发不超过 2、更早图片点击后才加载，连续浏览/撤回后内存无持续增长 |
+| 撤回/删除与缓存清理 | 图片加载中/已显示后撤回或从另一客户端删除：气泡应立即变为「消息已删除」且不显示旧缩略图，缓存文件被清理 |

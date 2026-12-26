@@ -26,6 +26,7 @@ const pages = {
   settings: read('../src/pages/settings/settings.ux'),
   login: read('../src/pages/login/login.ux'),
   message: read('../src/pages/message/message.ux'),
+  image: read('../src/pages/image/image.ux'),
   about: read('../src/pages/about/about.ux'),
   setup: read('../src/pages/setup/setup.ux'),
   offline: read('../src/pages/offline/offline.ux')
@@ -445,6 +446,67 @@ test('the home list is back to a plain fixed-height scroll, with no header fold'
   const { base, circle, rect } = shapes(pages.index.split('<style>')[1].split('</style>')[0])
   assert.equal(size(base, circle, ['.scroll', 'height']), 268)
   assert.equal(size(base, rect, ['.scroll', 'height']), 478)
+})
+
+test('image thumbnails and the image page keep fixed pixel boxes for both shapes', () => {
+  const chatTemplate = templateOf(pages.chat)
+  const { base, circle, rect } = shapes(pages.chat.split('<style>')[1].split('</style>')[0])
+  for (const [shape, shapeStyle, width] of [
+    ['circle', circle, 362],
+    ['rect', rect, 381]
+  ]) {
+    assert.equal(size(base, shapeStyle, ['.msg-thumb-box', 'width']), width, `${shape}: thumbnail slot width`)
+    assert.equal(size(base, shapeStyle, ['.msg-thumb-box', 'height']), 150, `${shape}: thumbnail slot height`)
+    assert.equal(size(base, shapeStyle, ['.msg-thumb', 'width']), width, `${shape}: image width`)
+    assert.equal(size(base, shapeStyle, ['.msg-thumb', 'height']), 150, `${shape}: image height`)
+    assert.equal(size(base, shapeStyle, ['.msg-file', 'width']), width, `${shape}: filename line width`)
+    assert.equal(size(base, shapeStyle, ['.msg-image-hint', 'width']), width, `${shape}: hint line width`)
+  }
+  for (const selector of ['.msg-thumb', '.msg-file', '.msg-image-hint']) {
+    const rules = blocks(base, selector)
+    assert.ok(rules.length > 0, selector + ' must be styled')
+    for (const rule of rules) {
+      assert.doesNotMatch(rule, /flex:/, selector + ' must not be flex-sized')
+      if (selector !== '.msg-thumb') assert.match(rule, /lines:\s*1;/, selector + ' must be single-line')
+      else assert.match(rule, /object-fit:\s*(contain|cover|none|scale-down);/, '.msg-thumb needs a Vela object-fit value')
+    }
+  }
+  // The outer div owns the tap; <image> has no children and reports decode
+  // completion/failure through the component's complete/error events.
+  assert.match(chatTemplate, /<div class="msg-thumb-box" if="\{\{ \$item\.thumbState === 'ready' \|\| \$item\.thumbState === 'shown' \}\}" @click="openImage\(\$item\.id\)">/)
+  assert.match(chatTemplate, /<image class="msg-thumb" src="\{\{ \$item\.thumbUri \}\}" @complete="onThumbComplete\(\$item\.id\)" @error="onThumbError\(\$item\.id\)"><\/image>/)
+  assert.match(chatTemplate, /class="msg-file [^"]*" if="\{\{ \$item\.fileLine \}\}"/)
+  assert.match(chatTemplate, /if="\{\{ \$item\.hasImage && \$item\.thumbState === 'idle' \}\}" @click="loadThumb\(\$item\.id\)"/)
+  assert.match(chatTemplate, /@longpress="selectMessage\(\$item\.id\)"/, 'long press still selects the message')
+  assert.equal(/\sshow=/.test(chatTemplate), false, 'no show anywhere on the chat page')
+
+  const imageTemplate = templateOf(pages.image)
+  const imageShapes = shapes(pages.image.split('<style>')[1].split('</style>')[0])
+  const imageBar = (shapeStyle) =>
+    size(theme, imageShapes.base, imageShapes.circle, imageShapes.rect, ['.bar', 'height']) +
+    size(imageShapes.base, shapeStyle, ['.bar', 'margin-top']) +
+    size(imageShapes.base, shapeStyle, ['.bar', 'margin-bottom'])
+  for (const [shape, shapeStyle, screen, scroll, card, inner] of [
+    ['circle', imageShapes.circle, 480, 316, 394, 362],
+    ['rect', imageShapes.rect, 640, 536, 413, 381]
+  ]) {
+    assert.equal(size(imageShapes.base, shapeStyle, ['.scroll', 'height']), scroll, shape + ': image scroll height')
+    assert.equal(scroll, screen - imageBar(shapeStyle) - 16, shape + ': image scroll is the leftover budget')
+    assert.equal(size(imageShapes.base, shapeStyle, ['.card', 'width']), card, shape + ': image card width')
+    assert.equal(size(imageShapes.base, shapeStyle, ['.preview-box', 'width']), inner, shape + ': preview box width')
+    assert.equal(size(imageShapes.base, shapeStyle, ['.preview-image', 'width']), inner, shape + ': preview image width')
+  }
+  assert.equal(size(imageShapes.base, imageShapes.circle, ['.preview-box', 'height']), 240)
+  assert.equal(size(imageShapes.base, imageShapes.circle, ['.preview-image', 'height']), 240)
+  for (const block of blocks(imageShapes.base, '.scroll')) {
+    assert.doesNotMatch(block, /flex:/, 'image scroll must keep its fixed height')
+  }
+  assert.match(blocks(imageShapes.base, '.preview-image')[0], /object-fit:\s*contain;/)
+  assert.match(imageTemplate, /<image class="preview-image" src="\{\{ uri \}\}" @complete="onImageComplete" @error="onImageError"><\/image>/)
+  assert.match(imageTemplate, /class="preview-box" if="\{\{ status === 'ready' \|\| status === 'shown' \}\}"/)
+  assert.match(imageTemplate, /if="\{\{ status === 'failed' \}\}">\{\{ errorText \}\}/)
+  assert.equal(/\sshow=/.test(imageTemplate), false, 'no show on the image page')
+  assert.equal(manifest.router.pages['pages/image'].component, 'image', 'pages/image is registered')
 })
 
 console.log('layout checks passed')

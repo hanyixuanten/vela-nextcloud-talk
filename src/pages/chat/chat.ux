@@ -55,6 +55,18 @@
                  in one class — which is the only shape proved to render here. -->
             <text class="quote-meta {{ $item.mine ? 'quote-meta-mine' : '' }}" if="{{ $item.quoted }}">{{ $item.quoteMeta }}</text>
             <text class="quote-text {{ $item.mine ? 'quote-text-mine' : '' }}" if="{{ $item.quoted && $item.quoteText }}">{{ $item.quoteText }}</text>
+            <!-- Image file shares get a fixed-size thumbnail slot above the
+                 filename line. The tap target is the outer div (an <image>
+                 has no children and owns no click handler); the bubble keeps
+                 its long-press action sheet. complete/error drive the state
+                 and the fallback to the text filename. Loading, failures,
+                 unsupported formats and recalled rows never show this box. -->
+            <div class="msg-thumb-box" if="{{ $item.thumbState === 'ready' || $item.thumbState === 'shown' }}" @click="openImage($item.id)">
+              <image class="msg-thumb" src="{{ $item.thumbUri }}" @complete="onThumbComplete($item.id)" @error="onThumbError($item.id)"></image>
+            </div>
+            <text class="msg-file {{ $item.mine ? 'msg-file-mine' : '' }}" if="{{ $item.fileLine }}">{{ $item.fileLine }}</text>
+            <text class="msg-image-hint {{ $item.mine ? 'msg-image-hint-mine' : '' }}" if="{{ $item.hasImage && $item.thumbState === 'idle' }}" @click="loadThumb($item.id)">{{ $t('chat.loadImage') }}</text>
+            <text class="msg-image-hint {{ $item.mine ? 'msg-image-hint-mine' : '' }}" if="{{ $item.hasImage && $item.thumbState === 'loading' }}">{{ $t('chat.imageLoading') }}</text>
             <!-- One text per visual line, four hand-indexed slots, each a direct
                  child of the bubble with the same shape as the meta line above:
                  a definite width plus `lines: 1` (see .msg-row-normal). Rows are
@@ -294,6 +306,8 @@ import api from '../../common/scripts/api'
 import store from '../../common/scripts/store'
 import state from '../../common/scripts/state'
 import fmt from '../../common/scripts/format'
+import preview from '../../common/scripts/preview'
+import previewPlatform from '../../common/scripts/preview-platform'
 import { sharedOf } from '../../common/scripts/shared'
 import { ROUTE } from '../../common/scripts/launch'
 import nav from '../../common/scripts/nav'
@@ -513,6 +527,13 @@ export default {
     this.restoredFromDetail = false
     this.pendingRestoreScroll = 0
     this.leaving = false
+    this.settings = state.settings || {}
+    // Bounded preview downloader/cache for this page. It is disposed in
+    // onDestroy; the platform operations live behind the injectable adapter.
+    this.preview = preview.createManager({
+      adapter: previewPlatform.createAdapter(),
+      settings: this.settings
+    })
 
     // A detail page can fall back to replace(chat) when router.back() is
     // dropped. In that case the old chat VM is gone and the shared snapshot is
@@ -524,6 +545,13 @@ export default {
     if (snapshot) {
       shared.chatSnapshot = null
       this.messages = Array.isArray(snapshot.messages) ? snapshot.messages.slice() : []
+      // A replace-fallback rebuilt this page: the old VM's cache files were
+      // cleaned up, so a restored thumbnail URI would be dangling. Keep the
+      // metadata and let the new manager re-fetch (or reuse a new cache copy).
+      this.messages = this.messages.map((row) => {
+        if (!row || !row.hasImage) return row
+        return Object.assign({}, row, { thumbState: 'idle', thumbUri: '' })
+      })
       this.olderCursor = Number(snapshot.olderCursor) || 0
       this.forwardCursor = Number(snapshot.forwardCursor) || 0
       this.browsingHistory = Boolean(snapshot.browsingHistory)
@@ -591,10 +619,12 @@ export default {
         this.error = ''
         this.schedulePoll(this.pollInterval)
         this.scrollToOffset(offset)
+        this.syncThumbs()
         return
       }
       if (this.loading || (!this.initialised && !this.receiving)) this.loadInitial()
       else this.schedulePoll(this.pollInterval)
+      this.syncThumbs()
     }).catch((err) => {
       this.loading = false
       this.error = err && err.message ? err.message : '加载失败'
@@ -623,6 +653,10 @@ export default {
    */
   applyIdentity(settings) {
     const s = settings || {}
+    this.settings = s
+    if (this.preview && typeof this.preview.configure === 'function') {
+      this.preview.configure(s)
+    }
     this.publicMode = s.mode === 'public'
     this.myUser = this.publicMode ? '' : String(s.user || '').toLowerCase()
     this.myActorId = this.publicMode ? String(s.roomActorId || '').toLowerCase() : ''
@@ -741,6 +775,10 @@ export default {
       clearTimeout(this.scrollTimer)
       this.scrollTimer = null
     }
+    if (this.preview && typeof this.preview.dispose === 'function') {
+      this.preview.dispose()
+    }
+    this.preview = null
   },
 
   /**
@@ -924,6 +962,7 @@ export default {
         })
         this.refreshActions()
         if (this.pickerOpen) this.openPicker()
+        this.syncThumbs()
       }
       if (!forward || newest > cursor) this.scrollToLatest()
       const readId = Math.max(newestSeen, newest)
@@ -961,6 +1000,7 @@ export default {
     const unique = all.filter((view, i) => i === 0 || all[i - 1].id !== view.id)
     this.messages = keepOldest ? unique.slice(0, windowSize) : unique.slice(-windowSize)
     this.refreshActions()
+    this.syncThumbs()
     return unique.length > windowSize
   },
 
@@ -1068,6 +1108,7 @@ export default {
   toView(message) {
     const actorId = String(message.actorId || '').toLowerCase()
     const isSystem = Boolean(message.systemMessage)
+    const deleted = message.messageType === 'comment_deleted' || message.deleted === true
     const mine = !isSystem && this.isMine(actorId, message)
     const author = clipDisplay(String(message.actorDisplayName || ''), 48)
     const reactable = !isSystem && message.deleted !== true && (!message.messageType || message.messageType === 'comment')
@@ -1077,8 +1118,25 @@ export default {
     // The full text is kept (up to MESSAGE_LIMIT) because the detail page shows
     // it verbatim; only the bubble is clipped, and by rows rather than by
     // characters, so the cut is at a line boundary the reader can see.
-    const text = clipDisplay(fmt.renderMessage(message), MESSAGE_LIMIT)
-    const rows = splitRows(text, this.fontSize, PREVIEW_ROWS)
+    const fileInfo = !deleted && !isSystem
+      ? preview.summarizeMessage(message, this.settings || {}, this.$t('chat.file'))
+      : { count: 0, line: '', firstName: '', imageFile: null, imageKey: '' }
+    const isFileShare = fileInfo.count > 0
+    // The file summary is its own single-line child on the bubble; the caption
+    // rows never repeat the filename (including Talk 25's caption-only messages
+    // where `message` is the caption and no `{file}` placeholder exists).
+    const fileLine = isFileShare
+      ? clipDisplay(renderText(fileInfo.line, (key) => this.$t(key)), 64)
+      : ''
+    const captionText = clipDisplay(
+      isFileShare ? fmt.renderCaption(message) : fmt.renderMessage(message),
+      MESSAGE_LIMIT
+    )
+    const rows = splitRows(captionText, this.fontSize, PREVIEW_ROWS)
+    const text = isFileShare
+      ? clipDisplay(captionText ? fileLine + ' ' + captionText : fileLine, MESSAGE_LIMIT)
+      : captionText
+    const hasImage = Boolean(fileInfo.imageFile)
     // Editing works on the raw message (emoji codepoints, not their displayed
     // names). Keep it only for plain own messages that fit the app's window,
     // and keep rich-object shares out: their raw `{file}` token is not the
@@ -1097,7 +1155,16 @@ export default {
       rows: rows,
       // `more` drives the 展开全文 line and is why the bubble never silently
       // eats the second half of a message.
-      more: countRows(text, this.fontSize) > PREVIEW_ROWS,
+      more: countRows(captionText, this.fontSize) > PREVIEW_ROWS,
+      fileCount: fileInfo.count,
+      fileLine: fileLine,
+      // Thumbnail metadata only: the state machine is driven by preview.js and
+      // <image> complete/error events. No binary/base64/ArrayBuffer is kept.
+      hasImage: hasImage,
+      imageFile: hasImage ? fileInfo.imageFile : null,
+      thumbKey: hasImage ? fileInfo.imageKey : '',
+      thumbState: hasImage ? 'idle' : 'none',
+      thumbUri: '',
       meta: mine ? clock + editedMark : author + ' · ' + clock + editedMark,
       // Kept verbatim: a quote built from this row (a send response without a
       // `parent`) needs the author, and `meta` also carries a clock.
@@ -1186,6 +1253,10 @@ export default {
    */
   updatedView(row, raw) {
     const next = this.toView(raw)
+    if (row && next && row.hasImage && next.hasImage && row.thumbKey === next.thumbKey) {
+      next.thumbState = row.thumbState
+      next.thumbUri = row.thumbUri
+    }
     if (next.reactable && !next.reactionSummary && row.reactionSummary) {
       next.reactionSelf = row.reactionSelf
       next.reactionMask = row.reactionMask
@@ -1242,7 +1313,15 @@ export default {
       reactionMask: 0,
       reactionSummary: '',
       read: false,
-      showRead: false
+      showRead: false,
+      // A recalled/deleted message must never keep showing a thumbnail.
+      fileCount: 0,
+      fileLine: '',
+      hasImage: false,
+      imageFile: null,
+      thumbKey: '',
+      thumbState: 'none',
+      thumbUri: ''
     })
   },
 
@@ -1261,6 +1340,7 @@ export default {
   applyRecalled(id) {
     this.messages = this.messages.map((row) => (row.id === id ? this.recalledView(row) : row))
     this.refreshActions()
+    this.syncThumbs()
   },
 
   /**
@@ -1311,6 +1391,137 @@ export default {
         // stay hidden. Nothing was destroyed because navigation never replaces.
         const handle = sharedOf(this, state)
         if (handle && handle.chatSnapshot) handle.chatSnapshot = null
+        this.visible = true
+        this.leftPage = false
+        this.schedulePoll(this.pollInterval)
+      }
+    )
+  },
+
+  /* ------------------------------------------------------------------ */
+  /* image thumbnails                                                     */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * Reconcile the preview cache with the current message window and start
+   * auto-loads for the newest few images only. Older images in the window stay
+   * `idle` until tapped; the manager's concurrency cap keeps at most 2
+   * downloads in flight even when four are queued.
+   */
+  syncThumbs() {
+    if (!this.preview) return
+    const keys = []
+    for (let i = 0; i < this.messages.length; i += 1) {
+      const row = this.messages[i]
+      if (row && row.hasImage && row.thumbKey) keys.push(row.thumbKey)
+    }
+    if (typeof this.preview.retain === 'function') this.preview.retain(keys)
+    if (!this.visible) return
+    let slots = preview.MAX_AUTO_IMAGES
+    const targets = []
+    for (let i = this.messages.length - 1; i >= 0 && slots > 0; i -= 1) {
+      const row = this.messages[i]
+      if (!row || !row.hasImage || !row.imageFile || !row.thumbKey) continue
+      slots -= 1
+      if (row.thumbState === 'idle') targets.push(row.id)
+    }
+    for (let i = 0; i < targets.length; i += 1) this.loadThumb(targets[i])
+  },
+
+  /** Download (or reuse) one thumbnail; used both by auto-load and by tap. */
+  loadThumb(id) {
+    if (!this.visible || !this.preview) return
+    const row = this.messages.find((message) => message.id === id)
+    if (!row || !row.hasImage || !row.imageFile || !row.thumbKey) return
+    if (row.thumbState === 'loading' || row.thumbState === 'ready' || row.thumbState === 'shown') return
+    const key = row.thumbKey
+    this.setRowThumb(id, { thumbState: 'loading', thumbUri: '' })
+    return this.preview.load(row.imageFile, preview.THUMB_PREVIEW_HEIGHT, { auto: false }).then((result) => {
+      const current = this.messages.find((message) => message.id === id)
+      if (!current || !current.hasImage || current.thumbKey !== key) return
+      if (result && result.ok && result.uri) {
+        this.setRowThumb(id, { thumbState: 'ready', thumbUri: result.uri })
+      } else {
+        this.setRowThumb(id, { thumbState: 'failed', thumbUri: '' })
+      }
+    }).catch(() => {
+      const current = this.messages.find((message) => message.id === id)
+      if (!current || !current.hasImage || current.thumbKey !== key) return
+      this.setRowThumb(id, { thumbState: 'failed', thumbUri: '' })
+    })
+  },
+
+  setRowThumb(id, patch) {
+    this.messages = this.messages.map((row) => (row.id === id ? Object.assign({}, row, patch) : row))
+  },
+
+  /** <image> complete: the local file decoded and is on screen. */
+  onThumbComplete(id) {
+    const row = this.messages.find((message) => message.id === id)
+    if (!row || !row.hasImage) return
+    if (row.thumbState === 'ready') this.setRowThumb(id, { thumbState: 'shown' })
+  },
+
+  /** <image> error: drop the cached file and fall back to the filename line. */
+  onThumbError(id) {
+    const row = this.messages.find((message) => message.id === id)
+    if (!row || !row.hasImage) return
+    const key = row.thumbKey
+    this.setRowThumb(id, { thumbState: 'failed', thumbUri: '' })
+    if (key && this.preview && typeof this.preview.drop === 'function') this.preview.drop(key)
+  },
+
+  /**
+   * Open the larger preview page for a decoded thumbnail. Same push/snapshot
+   * model as openDetail so returning keeps the chat rows and scroll offset.
+   */
+  openImage(id) {
+    if (!this.visible || this.sending || this.editing || this.reacting || this.deleting) return
+    const row = this.messages.find((message) => message.id === id)
+    if (!row || !row.hasImage || !row.imageFile) return
+    if (row.thumbState !== 'ready' && row.thumbState !== 'shown') return
+    const file = row.imageFile
+    const detail = {
+      fileId: String(file.id == null ? '' : file.id),
+      fileEtag: String(file.etag || ''),
+      fileLink: String(file.link || ''),
+      filePath: String(file.path || ''),
+      fileMime: String(file.mimetype || ''),
+      fileName: String(file.name || ''),
+      fileSize: Number(file.size || 0),
+      fileLabel: row.fileLine || String(file.name || ''),
+      meta: row.meta,
+      scale: this.fontScale,
+      token: this.token,
+      name: this.title
+    }
+    const shared = sharedOf(this, state)
+    if (shared && shared !== state) {
+      shared.pendingImage = detail
+      shared.chatSnapshot = {
+        token: this.token,
+        name: this.title,
+        messages: this.messages.slice(),
+        olderCursor: this.olderCursor,
+        forwardCursor: this.forwardCursor,
+        browsingHistory: this.browsingHistory,
+        initialised: this.initialised,
+        replyId: this.replyId,
+        replySummary: this.replySummary,
+        draft: this.draft,
+        unread: this.unread,
+        scrollY: this.lastScrollY
+      }
+    }
+    nav.navigate(
+      this,
+      ROUTE.image,
+      detail,
+      this.$t('common.openFailed'),
+      () => {
+        const handle = sharedOf(this, state)
+        if (handle && handle.chatSnapshot) handle.chatSnapshot = null
+        if (handle && handle.pendingImage === detail) handle.pendingImage = null
         this.visible = true
         this.leftPage = false
         this.schedulePoll(this.pollInterval)
@@ -1925,6 +2136,66 @@ export default {
   color: #56232f;
   text-align: right;
 }
+
+/* Fixed-size image slot inside the bubble (same 362px inner width as every
+ * other child; 381px on the rect screen). <image> gets complete/error events
+ * and object-fit contain; the outer div owns the tap and sits above the
+ * filename line, before the caption rows. */
+.msg-thumb-box {
+  width: 362px;
+  height: 150px;
+  margin-left: 16px;
+  margin-right: 16px;
+  margin-top: 10px;
+  margin-bottom: 6px;
+  border-radius: 18px;
+  background-color: #1f1f1f;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+
+.msg-thumb {
+  width: 362px;
+  height: 150px;
+  object-fit: contain;
+}
+
+/* File share summary line: filename (+N for multi-file shares), always shown
+ * even when Talk put the caption in `message` without a `{file}` placeholder.
+ * Same self-contained shape as the other bubble texts. */
+.msg-file {
+  width: 362px;
+  margin-left: 16px;
+  margin-right: 16px;
+  margin-top: 8px;
+  font-size: 18px;
+  font-weight: 600;
+  color: #ffffff;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.msg-file-mine {
+  color: #1a1a1a;
+}
+
+.msg-image-hint {
+  width: 362px;
+  margin-left: 16px;
+  margin-right: 16px;
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 500;
+  color: #9c9c9c;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.msg-image-hint-mine {
+  color: #56232f;
+}
+
 .reaction-summary {
   width: 362px;
   margin-left: 16px;
@@ -2242,6 +2513,18 @@ export default {
   width: 381px;
 }
 .msg-read {
+  width: 381px;
+}
+.msg-thumb-box {
+  width: 381px;
+}
+.msg-thumb {
+  width: 381px;
+}
+.msg-file {
+  width: 381px;
+}
+.msg-image-hint {
   width: 381px;
 }
 /* 413 - 16 - 16 for the bubble texts, the quote lines included. */
