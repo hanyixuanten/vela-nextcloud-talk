@@ -2,6 +2,7 @@
 
 import { renderText } from './emoji'
 import { setTranslator, translateKey, translated } from './translator'
+import { captionSource, fileSummaryOf } from './preview'
 
 const WEEKDAY_KEYS = ['common.weekdaySun', 'common.weekdayMon', 'common.weekdayTue', 'common.weekdayWed', 'common.weekdayThu', 'common.weekdayFri', 'common.weekdaySat']
 
@@ -70,12 +71,9 @@ function weekday(seconds) {
  * conversation list preview, the bubble, the quote and the full-message page all
  * agree instead of each one drawing an empty box.
  */
-function renderMessage(message) {
-  if (!message) return ''
-  if (message.messageType === 'comment_deleted') return translated('chat.deleted', '消息已删除')
-
+function expandMessage(message, source) {
   const params = message.messageParameters || {}
-  const text = String(message.message == null ? '' : message.message)
+  const text = String(source == null ? '' : source)
 
   const expanded = text.replace(/\{([A-Za-z0-9_-]+)\}/g, (match, key) => {
     const param = params[key]
@@ -85,6 +83,38 @@ function renderMessage(message) {
     return match
   })
   return renderText(expanded, translateKey)
+}
+
+/**
+ * Caption/body without the file-name summary. File placeholder tokens are
+ * removed so a caption file share does not show its filename twice; other
+ * Rich Object placeholders still expand and emoji still become readable names.
+ */
+function renderCaption(message) {
+  if (!message) return ''
+  if (message.messageType === 'comment_deleted') return translated('chat.deleted', '消息已删除')
+  return expandMessage(message, captionSource(message))
+}
+
+/**
+ * Full display text, including the filename summary for file shares.
+ *
+ * Talk sets `message` to the caption when a file share has one, and the body
+ * then has no `{file}` placeholder. Prefixing the summary here fixes that case
+ * everywhere it is rendered (conversation preview, quotes, fallbacks) while a
+ * plain `{file}` message keeps producing just the filename.
+ */
+function renderMessage(message) {
+  if (!message) return ''
+  if (message.messageType === 'comment_deleted') return translated('chat.deleted', '消息已删除')
+
+  const summary = fileSummaryOf(message, translated('chat.file', '文件'))
+  const caption = expandMessage(message, captionSource(message))
+  if (summary.count > 0) {
+    const line = renderText(summary.line, translateKey)
+    return caption ? line + ' ' + caption : line
+  }
+  return caption
 }
 
 /** Single-line preview for the conversation list. */
@@ -134,6 +164,7 @@ export default {
   formatTime,
   formatClock,
   weekday,
+  renderCaption,
   renderMessage,
   preview,
   previewWithAuthor,

@@ -40,6 +40,7 @@ npm test
 
 - 单元与协议：`units` / `store` / `roomlink` / `protocol` / `emoji` / `tailrows` / `about`
 - 接口与页面流程：`api` / `public-api` / `login-public` / `login-save` / `setup`
+- 图片预览：`preview`（URL / 资格 / 格式 / 超时 / 并发 / 缓存 / 适配层） / `image`（聊天缩略图编排与大图页）
 - 平台约束与布局：`layout` / `page-vm` / `navigation` / `nav-runtime` / `tap-recovery` / `keepalive`
 - 聊天交互：`chat`
 - 启动网络门：`network` / `launch-gate`
@@ -81,12 +82,13 @@ vela-nextcloud-talk/
 │   │   ├── styles/theme.css      # 设计令牌
 │   │   └── scripts/              # api / base64 / buildinfo / emoji / format / launch /
 │   │                             # modes / nav / network / protocol / roomlink /
-│   │                             # shared / state / store / textlayout / translator
+│   │                             # shared / state / store / textlayout / translator /
+│   │                             # preview / preview-platform（图片预览编排与 Vela 适配）
 │   ├── components/
 │   │   ├── ui/AppPill.ux
 │   │   └── InputMethod/          # 三方输入法（vendored，勿手改）
-│   └── pages/                    # splash / index / chat / message / about / login /
-│                                 # setup / offline / settings
+│   └── pages/                    # splash / index / chat / message / image / about /
+│                                 # login / setup / offline / settings
 ├── astrobox-plugin/              # 手机侧凭据插件（Rust → wasm），见其 README
 ├── tests/                        # Node 回归测试与测试替身
 ├── docs/                         # 开发文档

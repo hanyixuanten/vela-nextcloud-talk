@@ -33,8 +33,14 @@ sed -e "s#from '@system.fetch'#from './fetch-double.mjs'#" \
     -e "s#from '@system.network'#from './network-double.mjs'#" \
     "$ROOT/src/common/scripts/network.js" > "$BUILD/network.mjs"
 cp "$ROOT/src/common/scripts/base64.js" "$BUILD/base64.mjs"
+sed -e "s#from './base64'#from './base64.mjs'#" \
+    "$ROOT/src/common/scripts/preview.js" > "$BUILD/preview.mjs"
+sed -e "s#from '@system.fetch'#from './fetch-double.mjs'#" \
+    -e "s#from '@system.file'#from './file-double.mjs'#" \
+    "$ROOT/src/common/scripts/preview-platform.js" > "$BUILD/preview-platform.mjs"
 sed -e "s#from './emoji'#from './emoji.mjs'#" \
     -e "s#from './translator'#from './translator.mjs'#" \
+    -e "s#from './preview'#from './preview.mjs'#" \
     "$ROOT/src/common/scripts/format.js" > "$BUILD/format.mjs"
 cp "$ROOT/src/common/scripts/emoji.js" "$BUILD/emoji.mjs"
 cp "$ROOT/src/common/scripts/translator.js" "$BUILD/translator.mjs"
@@ -46,12 +52,14 @@ cp "$ROOT/src/common/scripts/launch.js" "$BUILD/launch.mjs"
 cp "$ROOT/src/common/scripts/textlayout.js" "$BUILD/textlayout.mjs"
 cp "$ROOT/src/common/scripts/modes.js" "$BUILD/modes.mjs"
 cp "$ROOT/tests/fetch-double.mjs" "$BUILD/fetch-double.mjs"
+cp "$ROOT/tests/file-double.mjs" "$BUILD/file-double.mjs"
 cp "$ROOT/tests/storage-double.mjs" "$BUILD/storage-double.mjs"
 cp "$ROOT/tests/network-double.mjs" "$BUILD/network-double.mjs"
 
 fail=0
 "$NODE" "$ROOT/tests/units.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/tailrows.test.mjs" || fail=1
+"$NODE" "$ROOT/tests/preview.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/about.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/emoji.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/store.test.mjs" || fail=1
@@ -67,6 +75,7 @@ fail=0
 "$NODE" "$ROOT/tests/page-vm.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/tap-recovery.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/chat.test.mjs" || fail=1
+"$NODE" "$ROOT/tests/image.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/api.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/public-api.test.mjs" || fail=1
 "$NODE" "$ROOT/tests/login-public.test.mjs" || fail=1

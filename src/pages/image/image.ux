@@ -1,0 +1,366 @@
+<template>
+  <div class="app-page">
+    <image class="app-bg" src="/common/images/bg/blue.png"></image>
+
+    <div class="bar">
+      <div class="back" @click="goBack">
+        <text class="back-icon">‹</text>
+      </div>
+      <text class="bar-title">{{ $t('image.title') }}</text>
+    </div>
+
+    <!-- Larger server-generated preview of one image file. Only PNG/JPEG
+         responses validated by preview.js are rendered; loading, failures and
+         unsupported formats fall back to the same filename text instead of
+         showing an empty image box. -->
+    <scroll class="scroll" scroll-y="{{true}}">
+      <div class="list">
+        <div class="card">
+          <text class="meta" if="{{ label }}">{{ label }}</text>
+          <div class="preview-box" if="{{ status === 'ready' || status === 'shown' }}">
+            <image class="preview-image" src="{{ uri }}" @complete="onImageComplete" @error="onImageError"></image>
+          </div>
+          <text class="state-text" if="{{ status === 'loading' }}">{{ $t('image.loading') }}</text>
+          <text class="state-text" if="{{ status === 'failed' }}">{{ errorText }}</text>
+        </div>
+      </div>
+    </scroll>
+  </div>
+</template>
+
+<script>
+import store from '../../common/scripts/store'
+import state from '../../common/scripts/state'
+import { sharedOf } from '../../common/scripts/shared'
+import { ROUTE } from '../../common/scripts/launch'
+import nav from '../../common/scripts/nav'
+import preview from '../../common/scripts/preview'
+import previewPlatform from '../../common/scripts/preview-platform'
+
+export default {
+  // Router params for one image file. `name` is the room name used when the
+  // chat page has to be rebuilt by the nav.leave fallback; the file fields are
+  // the metadata needed to build the larger preview request. The same shape is
+  // written to `shared.pendingImage` for the params-less fallback, mirroring
+  // pages/message's `pendingDetail`.
+  protected: {
+    token: '',
+    name: '',
+    fileId: '',
+    fileEtag: '',
+    fileLink: '',
+    filePath: '',
+    fileMime: '',
+    fileName: '',
+    fileSize: 0,
+    fileLabel: '',
+    meta: '',
+    scale: 'normal'
+  },
+
+  private: {
+    // `private`, never `data`, next to `protected`: see docs/design.md §11.
+    label: '',
+    filename: '',
+    status: 'loading',
+    uri: '',
+    errorText: '',
+    previewKey: ''
+  },
+
+  onInit() {
+    const shared = sharedOf(this, state)
+    const pending = shared && shared.pendingImage ? shared.pendingImage : null
+    if (shared && shared.pendingImage) shared.pendingImage = null
+    const source = pending || {}
+    const take = (key) => {
+      const own = this[key]
+      if (own !== undefined && own !== null && own !== '') return own
+      return source[key]
+    }
+
+    const fileId = String(take('fileId') || '')
+    const fileName = String(take('fileName') || '')
+    const fileEtag = String(take('fileEtag') || '')
+    const fileLink = String(take('fileLink') || '')
+    const filePath = String(take('filePath') || '')
+    const fileMime = String(take('fileMime') || '')
+    const ownSize = Number(this.fileSize)
+    const fileSize = Number(ownSize > 0 ? ownSize : source.fileSize) || 0
+    const labelSource = String(take('fileLabel') || take('meta') || fileName || '')
+
+    // Fallback params for nav.leave(chat, params) when this page was opened
+    // from shared.pendingImage rather than router params.
+    this.token = String(this.token || source.token || '')
+    this.name = String(this.name || source.name || '')
+    this.filename = fileName
+    this.label = labelSource
+    // Only images were offered a thumbnail in chat; `preview-available` is
+    // reconstructed as yes so preview.js can apply its normal eligibility and
+    // URL checks again in this page.
+    this.file = fileId && fileMime
+      ? {
+          id: fileId,
+          name: fileName,
+          mimetype: fileMime,
+          size: fileSize,
+          path: filePath,
+          link: fileLink,
+          etag: fileEtag,
+          'preview-available': 'yes'
+        }
+      : null
+    this.status = 'loading'
+    this.uri = ''
+    this.errorText = ''
+    this.previewKey = ''
+    this.leftPage = false
+    this.destroyedPage = false
+    this.leaving = false
+    this.visible = false
+    this.loaded = false
+    this.loading = false
+    this.settings = state.settings || {}
+    this.preview = preview.createManager({
+      adapter: previewPlatform.createAdapter(),
+      settings: this.settings
+    })
+    this.settingsReady = store.load().then((settings) => {
+      this.settings = settings || {}
+      if (this.preview && typeof this.preview.configure === 'function') {
+        this.preview.configure(this.settings)
+      }
+    }).catch(() => {
+      this.settings = {}
+    })
+  },
+
+  onShow() {
+    this.leftPage = false
+    this.destroyedPage = false
+    this.leaving = false
+    this.visible = true
+    const run = () => {
+      if (this.destroyedPage || !this.visible) return
+      this.loadPreview()
+    }
+    if (this.settingsReady) this.settingsReady.then(run, run)
+    else run()
+  },
+
+  onHide() {
+    this.leftPage = true
+    this.visible = false
+  },
+
+  onDestroy() {
+    // Like pages/message: do not call page methods after destroy (the VM no
+    // longer hands them out); only mutate state and dispose the other object.
+    this.leftPage = true
+    this.destroyedPage = true
+    this.visible = false
+    this.uri = ''
+    this.status = 'failed'
+    this.errorText = ''
+    this.label = ''
+    this.filename = ''
+    if (this.preview && typeof this.preview.dispose === 'function') this.preview.dispose()
+    this.preview = null
+    this.file = null
+  },
+
+  onBackPress() {
+    this.goBack()
+    return true
+  },
+
+  goBack() {
+    if (this.leaving) return
+    this.leaving = true
+    // chat is still mounted underneath (navigate pushes), so its rows, draft
+    // and scroll offset survive. token/name are fallback params if router.back()
+    // is dropped and the chat page has to be rebuilt from its snapshot.
+    const params = this.token ? { token: this.token, name: this.name || 'Talk' } : null
+    nav.leave(ROUTE.chat, params, () => {
+      this.leaving = false
+    }, this.$t('chat.backfailed'))
+  },
+
+  failureText(reason) {
+    if (reason === 'unsupported' || reason === 'type' || reason === 'length') {
+      return this.$t('image.unsupported')
+    }
+    if (reason === 'too-large') return this.$t('image.tooLarge')
+    return this.$t('image.failed')
+  },
+
+  loadPreview() {
+    if (this.loading || this.loaded) return
+    if (!this.file) {
+      this.status = 'failed'
+      this.errorText = this.$t('image.failed')
+      return
+    }
+    const request = preview.buildPreviewRequest(this.file, this.settings, preview.DETAIL_PREVIEW_HEIGHT)
+    if (!request) {
+      this.status = 'failed'
+      this.errorText = this.$t('image.failed')
+      return
+    }
+    this.loading = true
+    this.loaded = true
+    this.previewKey = request.cacheKey
+    return this.preview.load(this.file, preview.DETAIL_PREVIEW_HEIGHT, { auto: false }).then((result) => {
+      this.loading = false
+      if (this.destroyedPage) return
+      if (result && result.ok && result.uri) {
+        this.uri = result.uri
+        this.status = 'ready'
+        this.errorText = ''
+      } else {
+        this.uri = ''
+        this.status = 'failed'
+        this.errorText = this.failureText(result && result.reason)
+      }
+    }).catch(() => {
+      this.loading = false
+      if (this.destroyedPage) return
+      this.uri = ''
+      this.status = 'failed'
+      this.errorText = this.$t('image.failed')
+    })
+  },
+
+  // <image> decode events drive the last state transition and the fallback.
+  onImageComplete() {
+    if (this.status === 'ready') this.status = 'shown'
+  },
+
+  onImageError() {
+    const key = this.previewKey
+    this.uri = ''
+    this.status = 'failed'
+    this.errorText = this.$t('image.failed')
+    if (key && this.preview && typeof this.preview.drop === 'function') this.preview.drop(key)
+  }
+}
+</script>
+
+<style>
+@import "../../common/styles/theme.css";
+
+/* Same chord budget as pages/message: 480 - (70 + 72 + 6) - 16 = 316. Fixed
+ * pixels, never flex: 1 (docs/design.md §11). */
+.bar {
+  width: 70%;
+  margin-top: 70px;
+  margin-bottom: 6px;
+}
+
+.scroll {
+  width: 480px;
+  height: 316px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.list {
+  width: 480px;
+  padding-bottom: 12px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.card {
+  width: 394px;
+  margin-top: 6px;
+  padding-bottom: 16px;
+  border-radius: 26px;
+  background-color: #262626;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.meta {
+  width: 362px;
+  margin-left: 16px;
+  margin-right: 16px;
+  margin-top: 14px;
+  margin-bottom: 6px;
+  font-size: 16px;
+  font-weight: 500;
+  color: #9c9c9c;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+/* Fixed preview slot: 362px inside the 394px card, 240px high (the circle
+ * screen still fits the 316px scroll together with the meta line). */
+.preview-box {
+  width: 362px;
+  height: 240px;
+  margin-left: 16px;
+  margin-right: 16px;
+  margin-top: 4px;
+  margin-bottom: 4px;
+  border-radius: 18px;
+  background-color: #1f1f1f;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+
+.preview-image {
+  width: 362px;
+  height: 240px;
+  object-fit: contain;
+}
+
+.state-text {
+  width: 362px;
+  margin-left: 16px;
+  margin-right: 16px;
+  margin-top: 10px;
+  font-size: 19px;
+  font-weight: 500;
+  color: #9c9c9c;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+/* if true: process.env.SHAPE === 'CIRCLE' */
+.bar {
+  width: 70%;
+  margin-top: 70px;
+}
+.scroll {
+  height: 316px;
+}
+/* endif */
+
+/* if true: process.env.SHAPE === 'RECT' */
+.bar {
+  width: 86%;
+  margin-top: 10px;
+}
+/* 640 - (10+72+6 bar) - 16 = 536 */
+.scroll {
+  height: 536px;
+}
+.card {
+  width: 413px;
+}
+.meta {
+  width: 381px;
+}
+.preview-box {
+  width: 381px;
+}
+.preview-image {
+  width: 381px;
+}
+.state-text {
+  width: 381px;
+}
+/* endif */
+</style>

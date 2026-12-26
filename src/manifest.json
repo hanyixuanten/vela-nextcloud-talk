@@ -45,6 +45,9 @@
       "pages/message": {
         "component": "message"
       },
+      "pages/image": {
+        "component": "image"
+      },
       "pages/settings": {
         "component": "settings"
       },

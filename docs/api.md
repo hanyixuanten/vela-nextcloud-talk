@@ -169,6 +169,64 @@ POST /ocs/v2.php/apps/spreed/api/v1/chat/{token}/read
 
 首次加载最新消息或轮询收到新消息时，使用该批实际显示的最大 ID；历史分页不调用。失败不影响读消息。
 
+## 图片文件富对象与预览端点
+
+图片缩略图不经过 Talk OCS API，而是由 `messageParameters` 里的 `file` 富对象直接向 Nextcloud 预览路由请求。客户端只读取以下字段（`fileEntries` / `summarizeMessage`）：
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` | Nextcloud 文件 id，账号模式预览的 `fileId`；也是缓存 key 的一部分 |
+| `name` | 显示的文件名；多文件分享取首个文件名并追加 `+N`（N = 其余文件数） |
+| `mimetype` | 仅 `image/*` 进入图片预览候选；非图片文件保持纯文本文件名 |
+| `size` | 原文件大小，仅作元数据保留；预览响应大小另由 Header/临时文件检查 |
+| `path` | 文件路径；公开模式仅当以 `/` 开头时作为 `file` 查询参数（编码后），否则传空字符串 |
+| `link` | 分享链接；公开模式从其中的 `/s/{token}` 解析 token；联邦/其他主机或非 HTTPS 链接直接回退文字 |
+| `etag` | 预览缓存破坏参数，也进入缓存 key（修改后重新请求） |
+| `preview-available` | 严格等于 `"yes"` 才请求预览；缺失或为 `"no"` 回退文件名文字 |
+| `width` / `height` | 可选元数据，客户端不依赖它们布局（槽位固定尺寸，预览按高度请求） |
+
+多个 `type: "file"` 参数（Talk 25 合并文件分享）按 `messageParameters` 的键顺序收集。只有当条目满足 `mimetype` 以 `image/` 开头且 `preview-available === "yes"` 时才请求缩略图；首个符合条件的图片作为缩略图。带 caption 时 Talk 会把 `message` 设为 caption 且可能没有 `{file}` 占位符：客户端仍显示文件名行（及缩略图）再显示 caption，并修复了此前带 caption 文件分享看不到文件名的问题。
+
+### 账号模式预览
+
+```
+GET {baseUrl}/index.php/core/preview?fileId={id}&x=-1&y={previewHeight}&a=true&etag={etag}
+Authorization: Basic base64(user:appPassword)
+```
+
+- `{baseUrl}` 可带子目录前缀（如 `https://cloud.example.com/nextcloud`），必须为 `https://`。
+- `x=-1&y={previewHeight}` 让服务端按高度生成预览，`a=true` 保持宽高比；缩略图 `previewHeight=160`，大图页 `previewHeight=320`。
+- `etag` 只用于缓存破坏；客户端缓存 key 为 `fileId:etag:previewHeight`。
+- Basic 认证使用当前账号的应用密码，仅在请求头中发送，不写进 URL 或日志。
+
+### 公开聊天室（访客）预览
+
+```
+GET {baseUrl}/index.php/apps/files_sharing/publicpreview/{token}?file={file}&x=-1&y={previewHeight}&a=true&etag={etag}
+Cookie: spreed-session=...   （存在访客会话 cookie 时）
+```
+
+- 按 Talk `generatePublicSharePreviewUrl` 规则从 `file.link` 的 `/s/{token}` 解析分享 token；没有 token、非 HTTPS、其他主机（联邦分享）或无法解析时回退文字。
+- `file` 仅当 `path` 以 `/` 开头时传编码后的 `path`，否则传空字符串（单文件分享忽略该参数）。查询串始终包含 `file=`。
+- 路由是 Nextcloud `PublicPage`（`files_sharing.publicpreview`）；访客不使用要求登录用户的 `/index.php/core/preview`。分享密码、权限限制、404/403 等导致失败时回退文字。
+- 访客请求不发送 `Authorization`；若有已保存的访客会话 cookie 则放在 `Cookie` 头，不放进 URL/日志。
+
+### 响应校验与平台约束
+
+客户端使用 Vela `@system.fetch` 的 `responseType: "file"` 获取临时文件 URI，再按 `@system.file` 文档复制到应用缓存 `internal://cache/nctalk-preview/...`（目标 URI 不能是 tmp 类型）并显式清理缓存目标；临时 URI 的删除只是尽力而为（`file.delete` 文档不接受 tmp URI，且临时 URI 生命周期未在文档中说明）。响应在显示前检查：
+
+| 检查 | 处理 |
+| --- | --- |
+| HTTPS | 仅 `https://`；非 HTTPS 不发起请求 |
+| `code` | 必须为 `200`，否则丢弃并回退文字 |
+| `Content-Type` | 只接受 `image/png`、`image/jpeg`（兼容 `image/jpg`）；webp/gif/其他/缺失均回退文字。Vela 官方 `<image>` 文档只列出 png/jpg，客户端不声称支持未列出的格式，也不依赖未文档化的转码 API |
+| `Content-Length` | 若存在必须为合法正整数且不超过 1 MB；若缺失则用能取到的临时/缓存文件大小验证，无法得到任何大小信息时按无法验证丢弃 |
+| 文件大小 | 临时文件和复制后的缓存文件（能取到 `length` 时）均不得超过 1 MB，且必须大于 0 |
+| 等待超时 | 15 秒内未返回视为超时并回退；迟到的回调被忽略，其临时 URI 尽力清理 |
+| 缓存与清理 | 每个页面管理器最多 8 个缓存文件（LRU），单文件上限 1 MB；缓存命中复用本地 URI；撤回/删除、解码失败、淘汰或页面销毁时删除对应缓存文件及目录 |
+
+官方 `fetch` 没有进度/中断参数；`downloadtask` 与 `compressImage`（`@system.image`）不在 README 链接的 Vela 文档索引中，客户端不依赖也不调用它们，`manifest.json` 不声明对应 feature。`tests/preview.test.mjs` 用注入的适配替身验证下载编排，不访问真实网络。
+
 ## 错误映射
 
 `describeStatus()` 把 HTTP 状态翻译成人话，直接显示在界面上。请求另有 20 秒客户端超时，避免网络调用永久悬挂。
@@ -195,7 +253,7 @@ POST /ocs/v2.php/apps/spreed/api/v1/chat/{token}/read
 | `id` | 消息 id，同时用作本地排序游标 |
 | `actorId` / `actorDisplayName` | 判断「是不是我发的」、显示作者 |
 | `message` | Rich Object String，含 `{占位符}` |
-| `messageParameters` | 占位符到 `{name, id, type}` 的映射 |
+| `messageParameters` | 占位符到 `{name, id, type}` 的映射；`type: "file"` 的富对象字段与图片预览端点见上文「图片文件富对象与预览端点」 |
 | `timestamp` | 秒级 unix 时间 |
 | `systemMessage` | 非空表示系统消息（加入/退出/改名） |
 | `messageType` | `comment` / `comment_deleted` / `system` / `command` |

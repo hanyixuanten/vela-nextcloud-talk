@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { setImmediate } from 'node:timers/promises'
 import fmt from './.build/format.mjs'
+import preview from './.build/preview.mjs'
 import { labelKeyOf, renderText } from './.build/emoji.mjs'
 import {
   splitRows, countRows, tailRows, clipDisplay, trimLastChar, FONT_METRICS
@@ -44,6 +45,8 @@ const ids = (high, low) => Array.from({ length: high - low + 1 }, (_, i) => high
 const ascending = (high, low) => ids(high, low).reverse()
 const ctx = {
   fmt,
+  preview,
+  previewPlatform: { createAdapter: () => ({}) },
   // the page's emoji import is stripped with the other import lines
   labelKeyOf,
   renderText,
@@ -115,6 +118,7 @@ const STRINGS = {
   'chat.recallError': '撤回失败，请重试', 'chat.editError': '编辑失败，请重试',
   'chat.actionExpired': '消息已超过可编辑或撤回的时间', 'chat.actionForbidden': '没有权限操作这条消息',
   'chat.messageGone': '消息不存在或已被删除', 'chat.actionUnsupported': '这条消息不支持该操作',
+  'chat.file': '文件', 'chat.loadImage': '点击加载图片', 'chat.imageLoading': '图片加载中…',
   'index.loading': '正在加载…'
 }
 fmt.setTranslator((key) => STRINGS[key] || key)
